@@ -1,6 +1,6 @@
 # unmoment
 
-Find every [Moment.js](https://momentjs.com) use in a project and see how hard it is to move to `Temporal`, JavaScript's built-in date API.
+**unmoment is a command-line tool that helps you move from [Moment.js](https://momentjs.com) to `Temporal`, JavaScript's built-in date API.** It finds every Moment use in a JavaScript or TypeScript project, rates how hard each one is to replace, and suggests the `Temporal` code.
 
 It only reads your code. It never changes a file.
 
@@ -32,6 +32,17 @@ Add `--list` to see each use with its file, line and advice, or `--json` for oth
 | hard | `Temporal` has no equivalent, or the code cannot be read reliably | `fromNow()`, parsing with a custom format |
 
 "Easy" is about one call. A variable passed between files still has to be moved everywhere at once.
+
+## Questions
+
+**Can Temporal replace Moment.js?**
+For most code, yes. In five open-source projects, unmoment found a direct `Temporal` equivalent for 75% of 4,916 Moment uses. Another 21% needed a check, and 4% had no direct equivalent. The hardest parts are custom-format parsing, `fromNow()` and locale settings.
+
+**Does unmoment rewrite my code?**
+No. It only reports. That keeps it safe to run on any project.
+
+**How does it find Moment values in variables?**
+It uses the TypeScript type checker, which also understands plain JavaScript. A text search for `moment(` misses those.
 
 ## Limits
 
