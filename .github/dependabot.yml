@@ -1,0 +1,14 @@
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: monthly
+    ignore:
+      # TypeScript 7 replaced the compiler API that the scanner uses.
+      - dependency-name: typescript
+        update-types: [version-update:semver-major]

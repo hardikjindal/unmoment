@@ -1,0 +1,54 @@
+# unmoment
+
+Find every [Moment.js](https://momentjs.com) use in a project and see how hard it is to move to `Temporal`, JavaScript's built-in date API.
+
+It only reads your code. It never changes a file.
+
+> New project, version 0.1.0. Not on npm yet. `Temporal` is in current Chrome and Firefox and in Node 26. Check support for the browsers you need.
+
+## Use
+
+Run your package install first, because unmoment reads Moment's types to find dates held in variables.
+
+```
+npx github:hardikjindal/unmoment#v0.1.0 scan path/to/project
+```
+
+```
+188 Moment uses in 26 of 620 files
+  easy      90   48%  direct equivalent
+  review    68   36%  needs a person to check
+  hard      30   16%  no direct equivalent
+```
+
+Add `--list` to see each use with its file, line and advice, or `--json` for other tools. Use `--exclude /test/` to leave out paths that contain that text.
+
+## What the levels mean
+
+| Level | Meaning | Example |
+|---|---|---|
+| easy | There is a direct equivalent | `toDate()`, `add(1, 'day')` on a new Moment |
+| review | There is an equivalent, but check something first | `add(1, 'day')` on a variable: Moment changes it, `Temporal` returns a new value |
+| hard | `Temporal` has no equivalent, or the code cannot be read reliably | `fromNow()`, parsing with a custom format |
+
+"Easy" is about one call. A variable passed between files still has to be moved everywhere at once.
+
+## Limits
+
+- **Values with no known type.** Plain JavaScript often hides types. Likely Moment calls are listed separately, and some can be missed.
+- **The repeated hour when clocks go back.** If a result lands in it, `Temporal` picks the first one by default, while Moment can pick the second.
+- **Very old or very large dates and locale output** were not compared.
+- **`.vue`, `.svelte` and `.astro` files** are counted but not read.
+- **Speed.** Most projects take seconds. One with 7,000 files took about a minute.
+
+## How the advice was checked
+
+Most "easy" replacements were compared with Moment on hundreds of dates in seven time zones, including clock changes and leap days. The only differences were in the repeated hour described above. Please still test your own code after changing it.
+
+## Development
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). Advice for each Moment method lives in `rules.js`. A method without a rule shows "No rule yet" and makes a good first contribution.
+
+## License
+
+MIT

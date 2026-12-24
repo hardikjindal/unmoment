@@ -1,0 +1,193 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import ts from 'typescript';
+import { judge } from './rules.js';
+
+const SKIP = new Set(['node_modules', 'bower_components', 'dist', 'build', 'coverage', 'vendor']);
+const SOURCE = /\.[cm]?[jt]sx?$/;
+const UNREAD = /\.(vue|svelte|astro)$/;
+const IGNORED = /\.d\.[cm]?ts$|\.min\.js$/;
+const COERCING = new Set([
+    ts.SyntaxKind.LessThanToken, ts.SyntaxKind.LessThanEqualsToken,
+    ts.SyntaxKind.GreaterThanToken, ts.SyntaxKind.GreaterThanEqualsToken,
+    ts.SyntaxKind.MinusToken, ts.SyntaxKind.PlusToken
+]);
+// Names that on their own suggest a date library, used when a value has no known type.
+const TELLING = new Set(['startOf', 'endOf', 'isSame', 'isBefore', 'isAfter', 'isSameOrBefore', 'isSameOrAfter',
+    'fromNow', 'toNow', 'utcOffset', 'daysInMonth', 'isoWeek', 'isoWeekday']);
+
+function findFiles(folder, found = { sources: [], unread: 0 }) {
+    for (const entry of fs.readdirSync(folder, { withFileTypes: true })) {
+        const full = path.join(folder, entry.name);
+        if (entry.isDirectory()) {
+            if (!SKIP.has(entry.name) && !entry.name.startsWith('.')) findFiles(full, found);
+        } else if (SOURCE.test(entry.name) && !IGNORED.test(entry.name)) {
+            found.sources.push(full);
+        } else if (UNREAD.test(entry.name)) {
+            found.unread++;
+        }
+    }
+    return found;
+}
+
+function compilerOptions(root) {
+    const config = path.join(root, 'tsconfig.json');
+    const own = fs.existsSync(config)
+        ? ts.parseJsonConfigFileContent(ts.readConfigFile(config, ts.sys.readFile).config || {}, ts.sys, root).options
+        : {};
+    return {
+        module: ts.ModuleKind.ESNext,
+        moduleResolution: ts.ModuleResolutionKind.Bundler,
+        jsx: ts.JsxEmit.Preserve,
+        target: ts.ScriptTarget.ESNext,
+        ...own,
+        allowJs: true, checkJs: false, noEmit: true, skipLibCheck: true, strictNullChecks: true,
+        esModuleInterop: true, allowSyntheticDefaultImports: true, types: [], maxNodeModuleJsDepth: 0,
+        composite: false, incremental: false
+    };
+}
+
+function momentResolves(file, options, host) {
+    const text = fs.readFileSync(file, 'utf8');
+    if (!text.includes('moment')) return true;
+    return ts.preProcessFile(text, true, true).importedFiles
+        .filter(({ fileName }) => fileName === 'moment' || fileName === 'moment-timezone')
+        .every(({ fileName }) => ts.resolveModuleName(fileName, file, options, host).resolvedModule);
+}
+
+// Returns { files, uses, unsure, unread }. Reads files only; never changes them.
+// `exclude` leaves out results whose path contains one of the texts. The files still load, so types stay correct.
+export function scan(folder, { exclude = [] } = {}) {
+    const root = path.resolve(folder);
+    const { sources: files, unread } = findFiles(root);
+    const options = compilerOptions(root);
+    const host = ts.createCompilerHost(options);
+    const missing = files.filter(file => !momentResolves(file, options, host));
+    if (missing.length) {
+        throw new Error(`Moment is not installed for ${missing.length} files that import it, such as ${missing[0]}.\n`
+            + 'Run your package install first. Without Moment\'s types the result would be wrong.');
+    }
+
+    const program = ts.createProgram(files, options, host);
+    const checker = program.getTypeChecker();
+    const uses = [];
+    const unsure = [];
+
+    const included = files.filter(file => !exclude.some(text => relative(file).includes(text)));
+    for (const file of included) {
+        const source = program.getSourceFile(file);
+        if (source) visit(source, source);
+    }
+    return { files: included.length, uses, unsure, unread };
+
+    function relative(file) {
+        return path.relative(root, file).replaceAll('\\', '/');
+    }
+
+    function visit(node, source) {
+        if (ts.isImportDeclaration(node)) return;
+        inspect(node, source);
+        ts.forEachChild(node, child => visit(child, source));
+    }
+
+    function inspect(node, source) {
+        if (ts.isCallExpression(node) && kindOf(node.expression) === 'static') {
+            record('moment()', node, node, source);
+        } else if (ts.isPropertyAccessExpression(node)) {
+            const kind = kindOf(node.expression);
+            if (kind === 'static') {
+                // moment.Moment inside a type is reported as a type below.
+                if (insideType(node)) return;
+                // moment.tz.guess() is its own function, not a use of moment.tz().
+                const nested = ts.isPropertyAccessExpression(node.parent) && node.parent.expression === node;
+                const last = nested ? node.parent : node;
+                record('moment.' + node.name.text + (nested ? '.' + last.name.text : ''), last.name, callOf(last), source);
+            } else if (kind === 'Moment') {
+                record(node.name.text, node.name, callOf(node), source, !isFresh(node.expression));
+            } else if (kind === 'Duration') {
+                record('duration.' + node.name.text, node.name, callOf(node), source);
+            } else if (kind === 'any' && TELLING.has(node.name.text) && callOf(node)) {
+                unsure.push({ ...place(node.name, source), name: node.name.text });
+            }
+        } else if (ts.isIdentifier(node) && ts.isCallExpression(node.parent) && node.parent.arguments.includes(node)) {
+            if (kindOf(node) === 'static') record('moment', node, undefined, source);
+        } else if (ts.isElementAccessExpression(node)) {
+            if (['static', 'Moment', 'Duration'].includes(kindOf(node.expression))) record('computed', node, undefined, source);
+        } else if (ts.isBinaryExpression(node) && COERCING.has(node.operatorToken.kind)) {
+            if ([node.left, node.right].some(side => ['Moment', 'Duration'].includes(kindOf(side)))) {
+                record('coercion', node, undefined, source);
+            }
+        } else if (ts.isPrefixUnaryExpression(node) && node.operator === ts.SyntaxKind.PlusToken) {
+            if (['Moment', 'Duration'].includes(kindOf(node.operand))) record('coercion', node, undefined, source);
+        } else if (ts.isTypeReferenceNode(node)) {
+            const name = momentName(checker.getTypeFromTypeNode(node));
+            if (name === 'Moment' || name === 'Duration') record(name + ' type', node, undefined, source);
+        }
+    }
+
+    function record(name, at, call, source, shared = false) {
+        const args = call ? call.arguments.map(describe) : [];
+        const [level, advice] = judge({ name, args, shared, called: Boolean(call) });
+        uses.push({ ...place(at, source), name, level, advice });
+    }
+
+    function place(node, source) {
+        const { line, character } = source.getLineAndCharacterOfPosition(node.getStart(source));
+        return { file: relative(source.fileName), line: line + 1, column: character + 1 };
+    }
+
+    function describe(argument) {
+        const type = checker.getTypeAtLocation(argument);
+        const name = momentName(type)
+            || (type.flags & ts.TypeFlags.NumberLike ? 'number' : type.flags & ts.TypeFlags.StringLike ? 'string'
+                : type.symbol?.name === 'Date' ? 'Date' : 'unknown');
+        const described = { type: name, text: ts.isStringLiteralLike(argument) ? argument.text : undefined };
+        if (type.isNumberLiteral()) described.whole = Number.isInteger(type.value);
+        if (ts.isObjectLiteralExpression(argument)) {
+            const plain = argument.properties.every(property => property.name && !ts.isComputedPropertyName(property.name));
+            const values = argument.properties.map(property => checker.getTypeAtLocation(property.initializer || property));
+            described.keys = plain ? argument.properties.map(property => property.name.text) : [];
+            described.numeric = values.every(value => value.flags & ts.TypeFlags.NumberLike
+                && (!value.isNumberLiteral() || Number.isInteger(value.value)));
+        }
+        return described;
+    }
+
+    function kindOf(expression) {
+        const type = checker.getTypeAtLocation(expression);
+        if (type.flags & ts.TypeFlags.Any) return 'any';
+        return momentName(type);
+    }
+
+    // 'Moment', 'Duration', 'static' (the moment function itself) or undefined.
+    function momentName(type) {
+        const parts = type.isUnion() ? type.types : [type];
+        for (const part of parts) {
+            const symbol = part.symbol;
+            const declared = symbol?.declarations?.[0]?.getSourceFile().fileName;
+            if (!declared || !/\/moment(-timezone)?\//.test(declared)) continue;
+            if (symbol.name === 'Moment' || symbol.name === 'Duration') return symbol.name;
+            if (symbol.name === 'moment' || symbol.name === 'export=') return 'static';
+        }
+        return undefined;
+    }
+
+    // True when the value was just created, so changing it cannot affect other code.
+    function isFresh(expression) {
+        expression = ts.skipParentheses(expression);
+        if (!ts.isCallExpression(expression)) return false;
+        const callee = expression.expression;
+        if (kindOf(callee) === 'static') return true;
+        if (!ts.isPropertyAccessExpression(callee)) return false;
+        const kind = kindOf(callee.expression);
+        return kind === 'static' || (kind === 'Moment' && (callee.name.text === 'clone' || isFresh(callee.expression)));
+    }
+}
+
+function callOf(node) {
+    return ts.isCallExpression(node.parent) && node.parent.expression === node ? node.parent : undefined;
+}
+
+function insideType(node) {
+    return Boolean(ts.findAncestor(node, ancestor => ts.isTypeNode(ancestor)));
+}

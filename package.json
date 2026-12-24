@@ -1,0 +1,37 @@
+{
+  "name": "unmoment",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Find every Moment.js use in a project and see how hard it is to move to Temporal",
+  "license": "MIT",
+  "type": "module",
+  "bin": "cli.js",
+  "files": [
+    "cli.js",
+    "scan.js",
+    "rules.js"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "author": "Hardik Jindal",
+  "homepage": "https://github.com/hardikjindal/unmoment#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/hardikjindal/unmoment.git"
+  },
+  "bugs": "https://github.com/hardikjindal/unmoment/issues",
+  "keywords": [
+    "moment",
+    "temporal",
+    "migration",
+    "date",
+    "codemod"
+  ],
+  "scripts": {
+    "test": "node --test"
+  },
+  "dependencies": {
+    "typescript": "^5.9.3"
+  }
+}

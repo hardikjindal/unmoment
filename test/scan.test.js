@@ -1,0 +1,169 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { after, test } from 'node:test';
+import { scan } from '../scan.js';
+
+// A small stand-in for Moment's own types, so the tests need no extra package.
+const TYPES = `
+declare function moment(input?: moment.MomentInput, format?: string): moment.Moment;
+declare namespace moment {
+    type MomentInput = Moment | Date | string | number | null | undefined;
+    interface Moment {
+        clone(): Moment; add(n?: number | string | object, unit?: string): Moment; startOf(unit: string): Moment;
+        month(): number; month(n: number): Moment; hours(): number; hours(n: number): Moment; utc(): Moment;
+        format(pattern?: string): string; isBefore(other?: MomentInput, unit?: string): boolean;
+        fromNow(): string; toDate(): Date; valueOf(): number; isValid(): boolean;
+    }
+    interface Duration { asHours(): number; hours(): number; asMonths(): number; humanize(): string; }
+    function utc(input?: MomentInput): Moment;
+    function duration(n: number, unit?: string): Duration;
+    function locale(name?: string): string;
+    const tz: { (input: MomentInput, zone: string): Moment; setDefault(zone: string): void; guess(): string };
+}
+export = moment;`;
+
+const folders = [];
+after(() => folders.forEach(folder => fs.rmSync(folder, { recursive: true, force: true })));
+
+function project(files, types = TYPES) {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'unmoment-'));
+    folders.push(root);
+    const all = { ...files };
+    if (types) {
+        all['node_modules/moment/package.json'] = '{"name":"moment","types":"moment.d.ts"}';
+        all['node_modules/moment/moment.d.ts'] = types;
+    }
+    for (const [name, text] of Object.entries(all)) {
+        fs.mkdirSync(path.dirname(path.join(root, name)), { recursive: true });
+        fs.writeFileSync(path.join(root, name), text);
+    }
+    return root;
+}
+
+const summary = result => result.uses.map(use => `${use.name} ${use.level}`);
+const check = (code, expected, name = 'a.ts') =>
+    assert.deepEqual(summary(scan(project({ [name]: code }))), expected);
+
+test('finds calls whatever Moment is called or how it is loaded', () => {
+    check(`import m from 'moment'; m();`, ['moment() easy']);
+    check(`import * as m from 'moment'; m.utc();`, ['moment.utc easy']);
+    check(`const m = require('moment'); m().toDate();`, ['toDate easy', 'moment() easy'], 'a.js');
+    check(`import m from 'moment'; const other = m; other();`, ['moment() easy']);
+});
+
+test('follows Moment values through variables, parameters, files and unions', () => {
+    const root = project({
+        'a.ts': `import moment from 'moment'; export const now = moment(); export const maybe = (x: boolean) => x ? moment() : null;`,
+        'b.ts': `import { now, maybe } from './a'; now.toDate(); maybe(true)?.toDate(); [now].map(x => x.toDate());`
+    });
+    assert.deepEqual(scan(root).uses.filter(use => use.file === 'b.ts').map(use => use.name), ['toDate', 'toDate', 'toDate']);
+});
+
+test('does not report other libraries or plain dates', () => {
+    check(`import moment from 'moment'; const list = new Set([1]); list.add(2); new Date().valueOf(); 2 - 1;`, []);
+});
+
+test('judges how a Moment is created by the input type', () => {
+    check(`import moment from 'moment'; declare const x: any;
+        moment(new Date()); moment(5); moment('2026-01-01'); moment(x); moment('1/2/26', 'D/M/YY');`,
+    ['moment() easy', 'moment() easy', 'moment() review', 'moment() review', 'moment() hard']);
+});
+
+test('changing a shared Moment needs review, changing a fresh one does not', () => {
+    check(`import moment from 'moment'; const a = moment();
+        a.add(1, 'day'); a.clone().add(1, 'day'); moment().add(1, 'day'); a.utc(); a.hours(); a.hours(3); moment.utc().startOf('day');`,
+    ['moment() easy', 'add review', 'add easy', 'clone easy', 'add easy', 'moment() easy', 'utc review',
+        'hours easy', 'hours review', 'startOf easy', 'moment.utc easy']);
+    const [, use] = scan(project({ 'a.ts': `import moment from 'moment'; const a = moment(); a.add(1, 'day');` })).uses;
+    assert.match(use.advice, /assign the result/);
+});
+
+test('checks units, formats and comparison arguments', () => {
+    check(`import moment from 'moment'; const a = moment(); const p = String(1);
+        a.clone().add(1, 'quarter'); a.clone().startOf('week'); a.format(); a.format('YYYY-MM-DD'); a.format('MMM D'); a.format(p);
+        a.isBefore(a); a.isBefore(a, 'day'); a.month();`,
+    ['moment() easy', 'add review', 'clone easy', 'startOf review', 'clone easy', 'format easy', 'format easy',
+        'format review', 'format hard', 'isBefore easy', 'isBefore review', 'month review']);
+});
+
+test('understands object amounts and rejects fractions', () => {
+    check(`import moment from 'moment'; declare const n: number, s: string, o: object;
+        moment().add({ day: 1 }); moment().add({ d: -n }); moment().add({ days: 1, hours: 2 }); moment().add({ quarter: 1 });
+        moment().add({ days: s }); moment().add({ ...o }); moment().add({ [s]: 1 }); moment().add({ hours: 1.5 }); moment().add(1.5, 'hours');`,
+    ['easy', 'easy', 'review', 'review', 'review', 'review', 'review', 'review', 'review'].flatMap(level => [`add ${level}`, 'moment() easy']));
+    const [use] = scan(project({ 'a.ts': `import moment from 'moment'; moment().add({ d: 1 });` })).uses;
+    assert.equal(use.advice, '.add({ days: n })');
+});
+
+test('knows exact formats, and tells duration totals from parts', () => {
+    check(`import moment from 'moment'; moment().format('YYYY-MM-DD HH:mm:ss');`, ['format easy', 'moment() easy']);
+    const { uses } = scan(project({ 'a.ts': `import moment from 'moment'; const d = moment.duration(1); d.hours(); d.asHours(); d.asMonths();` }));
+    assert.deepEqual(uses.slice(1).map(use => use.advice.match(/round|total\S* unit: '\w+'(, relativeTo)?/)[0]),
+        ['round', "total({ unit: 'hours'", "total({ unit: 'months', relativeTo"]);
+});
+
+test('counts unread component files and leaves out excluded paths', () => {
+    const code = `import moment from 'moment'; moment();`;
+    const root = project({ 'src/a.ts': code, 'test/b.ts': code, 'spec/c.ts': code, 'src/d.vue': '<script></script>', 'e.svelte': '' });
+    assert.equal(scan(root).unread, 2);
+    const { files, uses } = scan(root, { exclude: ['test/', 'spec/'] });
+    assert.equal(files, 1);
+    assert.deepEqual(uses.map(use => use.file), ['src/a.ts']);
+});
+
+test('reports operators, types, durations, computed names and unknown methods', () => {
+    check(`import moment from 'moment'; const a: moment.Moment = moment(); const k = 'add' as string;
+        a < a; +a; (a as any)[k]; a[k as 'add']; moment.duration(2).asHours(); a.fromNow(); moment.locale('fr');`,
+    ['Moment type review', 'moment() easy', 'coercion review', 'coercion review', 'computed hard',
+        'duration.asHours review', 'moment.duration review', 'fromNow hard', 'moment.locale hard']);
+    const plugin = TYPES.replace('clone(): Moment;', 'clone(): Moment; businessDays(): number;');
+    const [use] = scan(project({ 'a.ts': `import moment from 'moment'; moment().businessDays();` }, plugin)).uses;
+    assert.equal(use.level, 'hard');
+    assert.match(use.advice, /No rule yet/);
+});
+
+test('separates nested functions and functions passed without a call', () => {
+    check(`import moment from 'moment'; moment.tz.setDefault('UTC'); moment.tz.guess(); moment.tz('2026-01-01', 'UTC');
+        [1].map(moment); [1].map(moment.utc); const read = moment().toDate;`,
+    ['moment.tz.setDefault hard', 'moment.tz.guess easy', 'moment.tz review', 'moment review', 'moment.utc review',
+        'toDate review', 'moment() easy']);
+});
+
+test('lists likely Moment calls of unknown type separately', () => {
+    const { uses, unsure } = scan(project({ 'a.js': `import moment from 'moment'; export const f = day => day.startOf('week');` }));
+    assert.equal(uses.length, 0);
+    assert.deepEqual(unsure, [{ file: 'a.js', line: 1, column: 58, name: 'startOf' }]);
+});
+
+test('skips installed and built files, and gives exact positions', () => {
+    const code = `import moment from 'moment';\n\nmoment();`;
+    const { files, uses } = scan(project({ 'src/a.jsx': code, 'dist/a.js': code, '.cache/a.js': code, 'a.min.js': code }));
+    assert.equal(files, 1);
+    assert.deepEqual([uses[0].file, uses[0].line, uses[0].column], ['src/a.jsx', 3, 1]);
+});
+
+test('refuses to guess when Moment is not installed', () => {
+    const root = project({ 'a.js': `const moment = require('moment');` }, null);
+    assert.throws(() => scan(root), /not installed for 1 files/);
+    assert.equal(scan(project({ 'a.js': '1;' }, null)).uses.length, 0);
+});
+
+test('command line: summary, list, JSON, errors, and no file changes', () => {
+    const code = `import moment from 'moment'; moment().fromNow();`;
+    const root = project({ 'a.js': code });
+    const run = (...args) => spawnSync(process.execPath, [path.resolve(import.meta.dirname, '../cli.js'), ...args], { encoding: 'utf8' });
+
+    assert.match(run('scan', root).stdout, /2 Moment uses in 1 of 1 files[\s\S]*easy +1 +50%[\s\S]*fromNow/);
+    assert.match(run('scan', root, '--list').stdout, /a\.js:1:39 {2}hard {2}fromNow\n.*RelativeTimeFormat/);
+    assert.equal(JSON.parse(run('scan', root, '--json').stdout).uses.length, 2);
+    assert.match(run('scan', root, '--exclude', 'a.js', '--exclude', 'x').stdout, /^0 Moment uses/);
+    assert.equal(run('scan', path.join(root, 'missing')).status, 1);
+    assert.equal(run('scna').status, 2);
+    assert.equal(run('scan', '--nope').status, 2);
+    assert.equal(run('--help').status, 0);
+    assert.equal(fs.readFileSync(path.join(root, 'a.js'), 'utf8'), code);
+    assert.deepEqual(fs.readdirSync(root).sort(), ['a.js', 'node_modules']);
+});

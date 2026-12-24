@@ -1,0 +1,228 @@
+// What each Moment use becomes in Temporal, and how hard the change is.
+//   easy:   there is a direct equivalent
+//   review: there is an equivalent, but a person must check or decide something
+//   hard:   Temporal has no equivalent, or the code cannot be understood statically
+// Each rule returns [level, advice]. `use` describes the call; see describe() in scan.js.
+
+const easy = advice => ['easy', advice];
+const review = advice => ['review', advice];
+const hard = advice => ['hard', advice];
+
+const UNITS = {
+    y: 'years', year: 'years', M: 'months', month: 'months', w: 'weeks', week: 'weeks', d: 'days', day: 'days',
+    h: 'hours', hour: 'hours', m: 'minutes', minute: 'minutes', s: 'seconds', second: 'seconds',
+    ms: 'milliseconds', millisecond: 'milliseconds'
+};
+export const unitName = text => UNITS[text] || UNITS[text.replace(/s$/, '')];
+
+const getter = (whenRead, setter) => use => use.args.length
+    ? review(`.with({ ${setter || whenRead}: n }). Temporal limits out-of-range values; Moment rolls them over`)
+    : easy(`.${whenRead}`);
+
+const create = zone => use => {
+    const [value, second] = use.args;
+    if (!value) return easy(`Temporal.Now.zonedDateTimeISO(${zone})`);
+    if (second) return hard('Temporal cannot parse custom formats. Parse the text yourself, then use .from({ year, month, day })');
+    if (value.type === 'Moment') return easy('Not needed: Temporal objects never change');
+    if (value.type === 'Date') return easy(`date.toTemporalInstant().toZonedDateTimeISO(${zone || 'Temporal.Now.timeZoneId()'})`);
+    if (value.type === 'number') return easy(`Temporal.Instant.fromEpochMilliseconds(n).toZonedDateTimeISO(${zone || 'Temporal.Now.timeZoneId()'})`);
+    if (value.type === 'string') return review('Choose by what the text holds: Temporal.PlainDate, PlainDateTime or Instant, then .from(text)');
+    return review('The input type is unknown. Pick the Temporal type that matches the value');
+};
+
+const arithmetic = method => use => {
+    const [amount, unit] = use.args;
+    if (amount?.whole === false) return review('Temporal accepts only whole numbers. Use a smaller unit');
+    if (amount?.keys) {
+        // Several keys can mix signs, which Temporal rejects, or days with hours, which can differ near a clock change.
+        const name = amount.keys.length === 1 && unitName(amount.keys[0]);
+        if (name && amount.numeric) return easy(`.${method}({ ${name}: n })`);
+        return review(`.${method}({ days: n, hours: n }) with plural names. Check signs, whole numbers and clock changes`);
+    }
+    if (amount?.type === 'number' && unit?.text) {
+        const name = unitName(unit.text);
+        return name
+            ? easy(`.${method}({ ${name}: n })`)
+            : review(`Temporal has no "${unit.text}" unit. Convert it, for example one quarter to 3 months`);
+    }
+    return review(`.${method}({ days: n }). Check the amount and unit: Temporal accepts only whole numbers`);
+};
+
+const compare = operator => use => use.args.length > 1
+    ? review('Round both values to the unit first, then compare')
+    : use.args[0]?.type === 'Moment'
+        ? easy(`Temporal.ZonedDateTime.compare(a, b) ${operator} 0`)
+        : review(`Convert the other value, then Temporal.ZonedDateTime.compare(a, b) ${operator} 0`);
+
+const startOf = use => {
+    const unit = use.args[0]?.text;
+    const name = unit && unitName(unit);
+    if (unit === 'date' || name === 'days') return easy('.startOfDay()');
+    if (name === 'months') return easy('.with({ day: 1 }).startOfDay()');
+    if (name === 'years') return easy('.with({ month: 1, day: 1 }).startOfDay()');
+    if (['hours', 'minutes', 'seconds'].includes(name)) {
+        return easy(`.round({ smallestUnit: '${name.slice(0, -1)}', roundingMode: 'floor' })`);
+    }
+    return review('Temporal has no direct call for this unit. Week starts depend on locale');
+};
+
+const format = use => {
+    const [pattern] = use.args;
+    if (!pattern) return easy(".toString({ smallestUnit: 'second', timeZoneName: 'never' })");
+    if (pattern.text === undefined) return hard('The format is not a fixed string, so the output cannot be predicted');
+    if (pattern.text === 'YYYY-MM-DD') return easy('.toPlainDate().toString()');
+    if (pattern.text === 'YYYY-MM-DD HH:mm:ss') {
+        return easy(".toPlainDateTime().toString({ smallestUnit: 'second' }).replace('T', ' ')");
+    }
+    if (pattern.text === 'YYYY-MM-DD HH:mm') {
+        return easy(".toPlainDateTime().toString({ smallestUnit: 'minute' }).replace('T', ' ')");
+    }
+    if (pattern.text === 'HH:mm') return easy(".toPlainTime().toString({ smallestUnit: 'minute' })");
+    if (pattern.text === 'HH:mm:ss') return easy(".toPlainTime().toString({ smallestUnit: 'second' })");
+    return review('.toLocaleString(locale, options), or build the text from fields. Temporal has no format tokens');
+};
+
+const names = 'Use Intl.DateTimeFormat for month, weekday and locale data';
+const relative = 'Use Intl.RelativeTimeFormat and choose the unit yourself. Wording will differ';
+const iso = easy(".toInstant().toString({ fractionalSecondDigits: 3 })");
+
+const singular = {
+    'moment()': create(''),
+    'moment.utc': create("'UTC'"),
+    'moment.tz': use => use.args.length > 2
+        ? hard('Temporal cannot parse custom formats. Parse the text yourself, then use .from()')
+        : use.args.length === 1
+            ? easy('Temporal.Now.zonedDateTimeISO(zone)')
+            : review('Temporal.PlainDateTime.from(text).toZonedDateTime(zone), or Instant for text with an offset'),
+    'moment.tz.guess': () => easy('Temporal.Now.timeZoneId()'),
+    'moment.tz.setDefault': () => hard('Temporal has no global default time zone. Pass the zone each time'),
+    'moment.unix': () => easy('Temporal.Instant.fromEpochMilliseconds(n * 1000).toZonedDateTimeISO(zone)'),
+    'moment.now': () => easy('Date.now()'),
+    'moment.isMoment': () => review('value instanceof Temporal.ZonedDateTime'),
+    'moment.isDate': () => easy('value instanceof Date'),
+    'moment.isDuration': () => review('value instanceof Temporal.Duration'),
+    'moment.duration': () => review('Temporal.Duration.from({ hours: n }). Whole numbers only'),
+    'moment.parseZone': () => review('Temporal.ZonedDateTime with a fixed-offset time zone'),
+    'moment.min': () => review('Sort with Temporal.ZonedDateTime.compare and take the first'),
+    'moment.max': () => review('Sort with Temporal.ZonedDateTime.compare and take the last'),
+    'moment.locale': () => hard('Temporal has no global locale. Pass a locale to each .toLocaleString()'),
+    'moment.localeData': () => hard(names),
+    'moment.updateLocale': () => hard(names),
+    'moment.defineLocale': () => hard(names),
+    'moment.months': () => hard(names),
+    'moment.monthsShort': () => hard(names),
+    'moment.weekdays': () => hard(names),
+    'moment.weekdaysShort': () => hard(names),
+    'moment.weekdaysMin': () => hard(names),
+    'moment.ISO_8601': () => hard('Used for parsing with a format. Temporal parses ISO text without it'),
+
+    clone: () => easy('Not needed: Temporal objects never change'),
+    toDate: () => easy('new Date(z.epochMilliseconds)'),
+    valueOf: () => easy('.epochMilliseconds'),
+    unix: () => easy('Math.floor(z.epochMilliseconds / 1000)'),
+    toISOString: use => use.args.length ? review('.toString() with the offset kept') : iso,
+    toJSON: () => iso,
+    format,
+    add: arithmetic('add'),
+    subtract: arithmetic('subtract'),
+    startOf,
+    endOf: () => review('Usually better as "before the start of the next unit". Temporal has no endOf'),
+    diff: () => review('a.since(b, { largestUnit }) or .total(). Check rounding and month lengths'),
+    isSame: compare('==='),
+    isBefore: compare('<'),
+    isAfter: compare('>'),
+    isSameOrBefore: compare('<='),
+    isSameOrAfter: compare('>='),
+    isBetween: () => review('Two Temporal.ZonedDateTime.compare calls. Check whether the ends are included'),
+    isValid: () => hard('Temporal throws on bad input instead of making an invalid value. Move the check to where the value is created'),
+    year: getter('year'),
+    month: use => use.args.length
+        ? review('.with({ month: n + 1 }). Temporal months run 1 to 12, Moment months 0 to 11')
+        : review('.month - 1. Temporal months run 1 to 12, Moment months 0 to 11'),
+    date: getter('day'),
+    hour: getter('hour'),
+    minute: getter('minute'),
+    second: getter('second'),
+    millisecond: getter('millisecond'),
+    dayOfYear: use => use.args.length ? review('.with({ month: 1, day: 1 }).add({ days: n - 1 })') : easy('.dayOfYear'),
+    day: use => use.args.length
+        ? review('.add({ days: n - z.dayOfWeek % 7 })')
+        : easy('.dayOfWeek % 7'),
+    isoWeekday: use => use.args.length ? review('.add({ days: n - z.dayOfWeek })') : easy('.dayOfWeek'),
+    isoWeek: use => use.args.length ? review('.add({ weeks: n - z.weekOfYear })') : easy('.weekOfYear'),
+    week: () => review('.weekOfYear is always the ISO week. Moment uses the locale week'),
+    weekday: () => review('Depends on the locale. .dayOfWeek is always 1 for Monday to 7 for Sunday'),
+    quarter: () => review('Math.ceil(z.month / 3)'),
+    set: () => review('.with({ ... }). Months run 1 to 12, and out-of-range values are limited, not rolled over'),
+    get: () => review('Read the matching property, such as .year. Months run 1 to 12'),
+    daysInMonth: () => easy('.daysInMonth'),
+    isLeapYear: () => easy('.inLeapYear'),
+    tz: use => use.args.length === 0
+        ? easy('.timeZoneId')
+        : use.args.length === 1 ? easy('.withTimeZone(zone)') : review('.toPlainDateTime().toZonedDateTime(zone)'),
+    utc: use => use.args.length ? review('.toPlainDateTime().toZonedDateTime("UTC")') : easy(".withTimeZone('UTC')"),
+    local: use => use.args.length
+        ? review('.toPlainDateTime().toZonedDateTime(Temporal.Now.timeZoneId())')
+        : easy('.withTimeZone(Temporal.Now.timeZoneId())'),
+    utcOffset: use => use.args.length ? review('.withTimeZone("+05:30") style fixed offset') : easy('.offsetNanoseconds / 6e10'),
+    isDST: () => review('Compare .offsetNanoseconds with a January and a July date'),
+    toObject: () => review('Read the fields you need. Months run 1 to 12'),
+    toArray: () => review('Read the fields you need. Months run 1 to 12'),
+    toString: () => review('Output text differs. Check who reads it'),
+    fromNow: () => hard(relative),
+    toNow: () => hard(relative),
+    from: () => hard(relative),
+    to: () => hard(relative),
+    calendar: () => hard(relative),
+    locale: () => hard('Temporal objects have no locale. Pass it to .toLocaleString()'),
+    localeData: () => hard(names),
+
+    ...Object.fromEntries(['hours', 'minutes', 'seconds', 'milliseconds'].flatMap(unit => [
+        [`duration.as${unit[0].toUpperCase()}${unit.slice(1)}`, () => review(`.total({ unit: '${unit}' }). Add relativeTo if it holds weeks, months or years`)],
+        [`duration.${unit}`, () => review(`.round({ largestUnit: 'days' }).${unit}. Moment carries over by itself, Temporal does not`)]
+    ])),
+    ...Object.fromEntries(['Days', 'Weeks', 'Months', 'Years'].map(unit => [
+        `duration.as${unit}`, () => review(`.total({ unit: '${unit.toLowerCase()}', relativeTo: date }). Moment uses average lengths, Temporal counts real days`)
+    ])),
+    'duration.humanize': () => hard(relative),
+    'duration.clone': () => easy('Not needed: Temporal objects never change'),
+    'duration.toISOString': () => review('.toString(). Units may be balanced differently'),
+
+    coercion: () => review('Temporal objects throw in <, >, - and +. Use .epochMilliseconds or .compare()'),
+    computed: () => hard('The method name is worked out at run time'),
+    'Moment type': () => review('Temporal.ZonedDateTime, or PlainDate if only the day matters'),
+    'Duration type': () => review('Temporal.Duration')
+};
+
+// Moment accepts plural names: hours() is hour(), dates() is date().
+for (const name of ['year', 'month', 'date', 'hour', 'minute', 'second', 'millisecond', 'day', 'week', 'isoWeek', 'quarter']) {
+    singular[name + 's'] = singular[name];
+}
+
+// These are not calls, so their rules apply as they are.
+const NOT_CALLS = new Set(['moment.ISO_8601', 'coercion', 'computed', 'Moment type', 'Duration type']);
+
+const changesReceiver = new Set(['add', 'subtract', 'startOf', 'endOf', 'set', 'utc', 'local', 'utcOffset', 'tz', 'locale',
+    'year', 'month', 'date', 'hour', 'minute', 'second', 'millisecond', 'day', 'week', 'isoWeek', 'quarter',
+    'dayOfYear', 'isoWeekday', 'weekday']);
+const changesWithoutArguments = new Set(['utc', 'local']);
+
+const passed = review('Passed or read without being called. Check what the receiving code does with it');
+
+export function judge(use) {
+    const rule = Object.hasOwn(singular, use.name) && singular[use.name];
+    if (use.name === 'moment') return passed;
+    if (!rule) {
+        return use.name.startsWith('duration.')
+            ? review('Temporal.Duration has fields such as .hours, and .total({ unit }) for asHours()')
+            : hard('No rule yet. This may come from a Moment plugin');
+    }
+    if (!use.called && !NOT_CALLS.has(use.name)) return passed;
+    const [level, advice] = rule(use);
+    const base = changesReceiver.has(use.name) ? use.name : use.name.replace(/s$/, '');
+    const mutates = changesReceiver.has(base) && (use.args.length > 0 || changesWithoutArguments.has(base));
+    if (use.shared && mutates && level !== 'hard') {
+        return review(`${advice}. This changes an existing Moment; Temporal returns a new value, so assign the result`);
+    }
+    return [level, advice];
+}

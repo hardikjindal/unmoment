@@ -1,0 +1,25 @@
+name: Wrong or missing result
+description: The scanner missed a Moment use, or gave the wrong level or advice
+labels: [bug]
+body:
+  - type: textarea
+    id: code
+    attributes:
+      label: Smallest code that shows it
+      description: Do not paste private code. Include how Moment is imported.
+      render: js
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: What did unmoment report, and what should it say?
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      placeholder: unmoment 0.1.0, Node 24, Moment 2.31, Windows
+    validations:
+      required: true

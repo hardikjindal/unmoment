@@ -1,0 +1,21 @@
+name: New rule
+description: Suggest advice for a Moment method that has none
+labels: [rule]
+body:
+  - type: input
+    id: method
+    attributes:
+      label: Moment method
+      placeholder: moment().weeksInYear()
+    validations:
+      required: true
+  - type: textarea
+    id: temporal
+    attributes:
+      label: What would you write with Temporal?
+      description: Leave this empty if you are not sure.
+  - type: textarea
+    id: differences
+    attributes:
+      label: Can the results differ?
+      description: For example at month ends, in other time zones, or in other locales.
