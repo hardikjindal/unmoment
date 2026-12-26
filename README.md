@@ -49,7 +49,7 @@ It uses the TypeScript type checker, which also understands plain JavaScript. A 
 - **Values with no known type.** Plain JavaScript often hides types. Likely Moment calls are listed separately, and some can be missed.
 - **The repeated hour when clocks go back.** If a result lands in it, `Temporal` picks the first one by default, while Moment can pick the second.
 - **Very old or very large dates and locale output** were not compared.
-- **`.vue`, `.svelte` and `.astro` files** are counted but not read.
+- **Templates in `.vue`, `.svelte` and `.astro` files** are not read. Their scripts are.
 - **Speed.** Most projects take seconds. One with 7,000 files took about a minute.
 
 ## How the advice was checked

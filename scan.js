@@ -5,7 +5,7 @@ import { judge } from './rules.js';
 
 const SKIP = new Set(['node_modules', 'bower_components', 'dist', 'build', 'coverage', 'vendor']);
 const SOURCE = /\.[cm]?[jt]sx?$/;
-const UNREAD = /\.(vue|svelte|astro)$/;
+const COMPONENT = /\.(vue|svelte|astro)$/;
 const IGNORED = /\.d\.[cm]?ts$|\.min\.js$/;
 const COERCING = new Set([
     ts.SyntaxKind.LessThanToken, ts.SyntaxKind.LessThanEqualsToken,
@@ -16,15 +16,15 @@ const COERCING = new Set([
 const TELLING = new Set(['startOf', 'endOf', 'isSame', 'isBefore', 'isAfter', 'isSameOrBefore', 'isSameOrAfter',
     'fromNow', 'toNow', 'utcOffset', 'daysInMonth', 'isoWeek', 'isoWeekday']);
 
-function findFiles(folder, found = { sources: [], unread: 0 }) {
+function findFiles(folder, found = { sources: [], components: [] }) {
     for (const entry of fs.readdirSync(folder, { withFileTypes: true })) {
         const full = path.join(folder, entry.name);
         if (entry.isDirectory()) {
             if (!SKIP.has(entry.name) && !entry.name.startsWith('.')) findFiles(full, found);
         } else if (SOURCE.test(entry.name) && !IGNORED.test(entry.name)) {
             found.sources.push(full);
-        } else if (UNREAD.test(entry.name)) {
-            found.unread++;
+        } else if (COMPONENT.test(entry.name)) {
+            found.components.push(full);
         }
     }
     return found;
@@ -47,24 +47,66 @@ function compilerOptions(root) {
     };
 }
 
-function momentResolves(file, options, host) {
+// Comments come first, so a commented-out script is not read.
+const SCRIPT = /<!--[\s\S]*?-->|(<script\b((?:"[^"]*"|'[^']*'|[^>"'])*)>)([\s\S]*?)<\/script\s*>/gi;
+
+// Keeps only the scripts of a component. Everything else becomes spaces, so lines and columns stay the same.
+function readScripts(file) {
     const text = fs.readFileSync(file, 'utf8');
+    const blank = part => part.replace(/[^\r\n]/g, ' ');
+    const astro = file.endsWith('.astro');
+    let typed = astro;
+    let result = '';
+    let end = 0;
+    const keep = (start, code) => {
+        result += blank(text.slice(end, start)) + code;
+        end = start + code.length;
+    };
+    const front = astro && /^(\s*---)([\s\S]*?)^---/m.exec(text);
+    if (front?.index === 0) keep(front[1].length, front[2]);
+    SCRIPT.lastIndex = end;
+    for (let match; (match = SCRIPT.exec(text));) {
+        const [, tag, attributes, code] = match;
+        if (!tag || /\btype\s*=\s*["']?[^"'\s]*json/i.test(attributes)) continue;
+        typed ||= /\blang\s*=\s*["']?tsx?\b/i.test(attributes);
+        keep(match.index + tag.length, code);
+    }
+    return { name: file + (typed ? '.ts' : '.js'), text: result + blank(text.slice(end)) };
+}
+
+// Shows each component to TypeScript as a script next to it: App.vue becomes App.vue.ts, which './App.vue' resolves to.
+function addComponents(host, components) {
+    const scripts = new Map();
+    for (const file of components) {
+        const { name, text } = readScripts(file);
+        scripts.set(name, text);
+    }
+    const { readFile, fileExists } = host;
+    host.readFile = file => scripts.get(path.normalize(file)) ?? readFile(file);
+    host.fileExists = file => scripts.has(path.normalize(file)) || fileExists(file);
+    return [...scripts.keys()];
+}
+
+function momentResolves(file, options, host) {
+    const text = host.readFile(file);
     if (!text.includes('moment')) return true;
     return ts.preProcessFile(text, true, true).importedFiles
         .filter(({ fileName }) => fileName === 'moment' || fileName === 'moment-timezone')
         .every(({ fileName }) => ts.resolveModuleName(fileName, file, options, host).resolvedModule);
 }
 
-// Returns { files, uses, unsure, unread }. Reads files only; never changes them.
+// Returns { files, uses, unsure, unread }. `unread` counts component files, whose templates are not read.
+// Reads files only; never changes them.
 // `exclude` leaves out results whose path contains one of the texts. The files still load, so types stay correct.
 export function scan(folder, { exclude = [] } = {}) {
     const root = path.resolve(folder);
-    const { sources: files, unread } = findFiles(root);
+    const { sources, components } = findFiles(root);
     const options = compilerOptions(root);
     const host = ts.createCompilerHost(options);
+    const files = [...new Set([...sources, ...addComponents(host, components)])];
     const missing = files.filter(file => !momentResolves(file, options, host));
     if (missing.length) {
-        throw new Error(`Moment is not installed for ${missing.length} files that import it, such as ${missing[0]}.\n`
+        throw new Error(`Moment is not installed for ${missing.length} files that import it, such as ${path.join(root, relative(missing[0]))}.\n`
             + 'Run your package install first. Without Moment\'s types the result would be wrong.');
     }
 
@@ -78,10 +120,10 @@ export function scan(folder, { exclude = [] } = {}) {
         const source = program.getSourceFile(file);
         if (source) visit(source, source);
     }
-    return { files: included.length, uses, unsure, unread };
+    return { files: included.length, uses, unsure, unread: components.length };
 
     function relative(file) {
-        return path.relative(root, file).replaceAll('\\', '/');
+        return path.relative(root, file).replaceAll('\\', '/').replace(/(\.(?:vue|svelte|astro))\.[jt]s$/, '$1');
     }
 
     function visit(node, source) {

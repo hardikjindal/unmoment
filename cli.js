@@ -70,7 +70,7 @@ function report({ files, uses, unsure, unread }, list) {
         lines.push(...unsure.slice(0, list ? undefined : 5).map(use => `  ${use.file}:${use.line}:${use.column}  ${use.name}`));
         if (!list && unsure.length > 5) lines.push(`  and ${unsure.length - 5} more`);
     }
-    if (unread) lines.push('', `Not scanned: ${unread} .vue, .svelte or .astro files.`);
+    if (unread) lines.push('', `Only the scripts were read in ${unread} .vue, .svelte or .astro files, not the templates.`);
     return lines.join('\n');
 }
 

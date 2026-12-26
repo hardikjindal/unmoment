@@ -105,13 +105,39 @@ test('knows exact formats, and tells duration totals from parts', () => {
         ['round', "total({ unit: 'hours'", "total({ unit: 'months', relativeTo"]);
 });
 
-test('counts unread component files and leaves out excluded paths', () => {
+test('counts component files and leaves out excluded paths', () => {
     const code = `import moment from 'moment'; moment();`;
     const root = project({ 'src/a.ts': code, 'test/b.ts': code, 'spec/c.ts': code, 'src/d.vue': '<script></script>', 'e.svelte': '' });
     assert.equal(scan(root).unread, 2);
     const { files, uses } = scan(root, { exclude: ['test/', 'spec/'] });
-    assert.equal(files, 1);
+    assert.equal(files, 3);
     assert.deepEqual(uses.map(use => use.file), ['src/a.ts']);
+});
+
+test('reads the scripts of Vue, Svelte and Astro files at their real position', () => {
+    const root = project({
+        'App.vue': `<template><p title="moment()">{{ moment() }}</p></template>
+<!-- <script>moment()</script> -->
+<script>import moment from 'moment'; export default { data: () => ({ now: moment() }) };</script>
+<script setup lang="ts" generic="T extends Array<string>">
+const at: moment.Moment = moment();
+</script>
+<style>p { color: red }</style>`,
+        'when.svelte': `<script context="module">\r\n  import moment from 'moment';\r\n  export const when = moment();\r\n</script>\r\n<p>it's</p>`,
+        'page.astro': `---\nimport moment from 'moment';\nconst day: moment.Moment = moment();\n---\n<script type="application/ld+json">{"a": 1}</script>\n<p>{day}</p><script>import m from 'moment'; m();</script>`,
+        'use.ts': `import { when } from './when.svelte'; when.toDate();`
+    });
+    const found = scan(root).uses.map(use => `${use.file}:${use.line}:${use.column} ${use.name}`);
+    assert.deepEqual(found.sort(), [
+        'App.vue:3:75 moment()', 'App.vue:5:11 Moment type', 'App.vue:5:27 moment()',
+        'page.astro:3:12 Moment type', 'page.astro:3:28 moment()', 'page.astro:6:45 moment()',
+        'use.ts:1:44 toDate', 'when.svelte:3:23 moment()'
+    ]);
+});
+
+test('names the component when Moment is not installed', () => {
+    const root = project({ 'App.vue': `<script>import moment from 'moment';</script>` }, null);
+    assert.throws(() => scan(root), /App\.vue\.\n/);
 });
 
 test('reports operators, types, durations, computed names and unknown methods', () => {
