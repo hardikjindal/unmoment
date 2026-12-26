@@ -4,14 +4,14 @@
 
 It only reads your code. It never changes a file.
 
-> New project, version 0.1.0. Not on npm yet. `Temporal` is in current Chrome and Firefox and in Node 26. Check support for the browsers you need.
+> New project, version 0.1.0. `Temporal` is in current Chrome and Firefox and in Node 26. Check support for the browsers you need.
 
 ## Use
 
 Run your package install first, because unmoment reads Moment's types to find dates held in variables.
 
 ```
-npx github:hardikjindal/unmoment#v0.1.0 scan path/to/project
+npx unmoment scan path/to/project
 ```
 
 ```
