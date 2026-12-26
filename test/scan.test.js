@@ -105,6 +105,25 @@ test('knows exact formats, and tells duration totals from parts', () => {
         ['round', "total({ unit: 'hours'", "total({ unit: 'months', relativeTo"]);
 });
 
+test('suggests locale options for named months and weekdays but keeps them under review', () => {
+    const { uses } = scan(project({ 'a.ts': `import moment from 'moment'; const a = moment();
+        a.format('D MMM YYYY'); a.format('MMMM YYYY'); a.format('MMM D');
+        a.format('MMM'); a.format('MMMM'); a.format('ddd'); a.format('dddd');
+        a.format('Do MMMM');` }));
+    const formats = uses.filter(use => use.name === 'format');
+    assert.deepEqual(formats.map(use => use.level), Array(8).fill('review'));
+    assert.deepEqual(formats.map(use => use.advice.match(/toLocaleString\(locale, ([^)]+)\)/)[1]), [
+        "{ day: 'numeric', month: 'short', year: 'numeric' }",
+        "{ month: 'long', year: 'numeric' }",
+        "{ month: 'short', day: 'numeric' }",
+        "{ month: 'short' }",
+        "{ month: 'long' }",
+        "{ weekday: 'short' }",
+        "{ weekday: 'long' }",
+        'options'
+    ]);
+});
+
 test('counts component files and leaves out excluded paths', () => {
     const code = `import moment from 'moment'; moment();`;
     const root = project({ 'src/a.ts': code, 'test/b.ts': code, 'spec/c.ts': code, 'src/d.vue': '<script></script>', 'e.svelte': '' });

@@ -66,6 +66,16 @@ const startOf = use => {
     return review('Temporal has no direct call for this unit. Week starts depend on locale');
 };
 
+const LOCALE_FORMATS = new Map([
+    ['D MMM YYYY', "{ day: 'numeric', month: 'short', year: 'numeric' }"],
+    ['MMMM YYYY', "{ month: 'long', year: 'numeric' }"],
+    ['MMM D', "{ month: 'short', day: 'numeric' }"],
+    ['MMM', "{ month: 'short' }"],
+    ['MMMM', "{ month: 'long' }"],
+    ['ddd', "{ weekday: 'short' }"],
+    ['dddd', "{ weekday: 'long' }"]
+]);
+
 const format = use => {
     const [pattern] = use.args;
     if (!pattern) return easy(".toString({ smallestUnit: 'second', timeZoneName: 'never' })");
@@ -79,6 +89,8 @@ const format = use => {
     }
     if (pattern.text === 'HH:mm') return easy(".toPlainTime().toString({ smallestUnit: 'minute' })");
     if (pattern.text === 'HH:mm:ss') return easy(".toPlainTime().toString({ smallestUnit: 'second' })");
+    const options = LOCALE_FORMATS.get(pattern.text);
+    if (options) return review(`.toLocaleString(locale, ${options}). Check order, punctuation and names in your locale`);
     return review('.toLocaleString(locale, options), or build the text from fields. Temporal has no format tokens');
 };
 
