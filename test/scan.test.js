@@ -17,7 +17,9 @@ declare namespace moment {
         format(pattern?: string): string; isBefore(other?: MomentInput, unit?: string): boolean;
         fromNow(): string; toDate(): Date; valueOf(): number; isValid(): boolean;
     }
-    interface Duration { asHours(): number; hours(): number; asMonths(): number; humanize(): string; }
+    interface Duration { asHours(): number; hours(): number; asMonths(): number; humanize(): string;
+        add(n?: number | Duration, unit?: string): Duration; subtract(n?: number, unit?: string): Duration; as(unit: string): number;
+        get(unit: string): number; days(): number; weeks(): number; months(): number; abs(): Duration; toJSON(): string; isValid(): boolean; }
     function utc(input?: MomentInput): Moment;
     function duration(n: number, unit?: string): Duration;
     function locale(name?: string): string;
@@ -122,6 +124,19 @@ test('suggests locale options for named months and weekdays but keeps them under
         "{ weekday: 'long' }",
         'options'
     ]);
+});
+
+test('gives each duration method its own advice', () => {
+    const { uses } = scan(project({ 'a.ts': `import moment from 'moment'; const d = moment.duration(1); const s = 'x' as string;
+        d.add(2, 'h'); d.add(500); d.add(d); d.add(1, s); d.subtract(1, 'month'); d.abs();
+        d.days(); d.weeks(); d.months(); d.get('d'); d.get(s); d.as('hours'); d.as('month'); d.as(s); d.toJSON(); d.isValid();` }));
+    const calls = uses.filter(use => use.name.startsWith('duration.'));
+    assert.deepEqual(calls.map(use => use.level), [...Array(15).fill('review'), 'hard']);
+    const starts = ['.add({ hours: n })', '.add({ milliseconds: n })', '.add(other)', '.add({ hours: n })', 'Temporal.Duration cannot subtract months', '.abs()',
+        ".round({ largestUnit: 'days' }).days", 'Math.trunc(days / 7)', ".round({ largestUnit: 'years', relativeTo: date }).months",
+        ".round({ largestUnit: 'days' }).days", 'Read the matching field', ".total({ unit: 'hours' })", ".total({ unit: 'months', relativeTo: date })",
+        '.total({ unit })', '.toString()', 'Temporal throws'];
+    calls.forEach((use, i) => assert.ok(use.advice.startsWith(starts[i]), `${use.name}: ${use.advice}`));
 });
 
 test('counts component files and leaves out excluded paths', () => {

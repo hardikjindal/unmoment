@@ -94,6 +94,24 @@ const format = use => {
     return review('.toLocaleString(locale, options), or build the text from fields. Temporal has no format tokens');
 };
 
+const changeDuration = method => use => {
+    const [amount, unit] = use.args;
+    // Without a unit, Moment reads a number as milliseconds.
+    const name = unit ? unitName(unit.text || '') : amount?.type === 'number' && 'milliseconds';
+    if (['weeks', 'months', 'years'].includes(name)) {
+        return review(`Temporal.Duration cannot ${method} ${name}. Apply them to a date instead`);
+    }
+    const value = amount?.type === 'Duration' ? 'other' : `{ ${name || 'hours'}: n }`;
+    return review(`.${method}(${value}). Assign the result: Moment changes the duration itself. Fails if either has weeks, months or years`);
+};
+
+// duration.as('hours') has the same advice as duration.asHours(), and get('hours') as hours().
+const sameAs = (ruleName, fallback) => use => {
+    const name = unitName(use.args[0]?.text || '');
+    return name ? singular[ruleName(name)](use) : review(fallback);
+};
+const capital = text => text[0].toUpperCase() + text.slice(1);
+
 const names = 'Use Intl.DateTimeFormat for month, weekday and locale data';
 const relative = 'Use Intl.RelativeTimeFormat and choose the unit yourself. Wording will differ';
 const iso = easy(".toInstant().toString({ fractionalSecondDigits: 3 })");
@@ -190,15 +208,31 @@ const singular = {
     localeData: () => hard(names),
 
     ...Object.fromEntries(['hours', 'minutes', 'seconds', 'milliseconds'].flatMap(unit => [
-        [`duration.as${unit[0].toUpperCase()}${unit.slice(1)}`, () => review(`.total({ unit: '${unit}' }). Add relativeTo if it holds weeks, months or years`)],
+        [`duration.as${capital(unit)}`, () => review(`.total({ unit: '${unit}' }). Add relativeTo if it holds weeks, months or years`)],
         [`duration.${unit}`, () => review(`.round({ largestUnit: 'days' }).${unit}. Moment carries over by itself, Temporal does not`)]
     ])),
     ...Object.fromEntries(['Days', 'Weeks', 'Months', 'Years'].map(unit => [
         `duration.as${unit}`, () => review(`.total({ unit: '${unit.toLowerCase()}', relativeTo: date }). Moment uses average lengths, Temporal counts real days`)
     ])),
+    'duration.asQuarters': () => review(".total({ unit: 'months', relativeTo: date }) / 3. Moment uses average lengths, Temporal counts real days"),
+    'duration.days': () => review(".round({ largestUnit: 'days' }).days. Moment moves long day counts into months, so 40 days gives 9; Temporal gives 40"),
+    'duration.weeks': () => review('Math.trunc(days / 7), with days as advised for .days(). Temporal keeps weeks and days apart'),
+    'duration.months': () => review(".round({ largestUnit: 'years', relativeTo: date }).months. Moment uses average lengths, Temporal counts real days"),
+    'duration.years': () => review(".round({ largestUnit: 'years', relativeTo: date }).years. Moment uses average lengths, Temporal counts real days"),
+    'duration.as': sameAs(name => `duration.as${capital(name)}`, '.total({ unit }). Add relativeTo if it holds weeks, months or years'),
+    'duration.get': sameAs(name => `duration.${name}`, 'Read the matching field, such as .hours. Moment carries over by itself, Temporal does not'),
+    'duration.add': changeDuration('add'),
+    'duration.subtract': changeDuration('subtract'),
+    'duration.abs': () => review('.abs(). Assign the result: Moment changes the duration itself'),
+    'duration.valueOf': () => review(".total({ unit: 'milliseconds' }). Add relativeTo if it holds weeks, months or years"),
+    'duration.isValid': () => hard('Temporal throws on bad input instead of making an invalid value. Move the check to where the value is created'),
+    'duration.locale': () => hard('Temporal.Duration has no locale. Pass it to .toLocaleString()'),
+    'duration.localeData': () => hard(names),
     'duration.humanize': () => hard(relative),
     'duration.clone': () => easy('Not needed: Temporal objects never change'),
-    'duration.toISOString': () => review('.toString(). Units may be balanced differently'),
+    ...Object.fromEntries(['toISOString', 'toJSON', 'toString'].map(name => [
+        `duration.${name}`, () => review('.toString(). Units may be balanced differently')
+    ])),
 
     coercion: () => review('Temporal objects throw in <, >, - and +. Use .epochMilliseconds or .compare()'),
     computed: () => hard('The method name is worked out at run time'),
