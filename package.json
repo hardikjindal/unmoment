@@ -1,5 +1,5 @@
 {
-  "name": "unmoment",
+  "name": "@hardikjindal/unmoment",
   "version": "0.1.0",
   "description": "Find every Moment.js use in a project and see how hard it is to move to Temporal",
   "license": "MIT",
@@ -12,6 +12,9 @@
     "scan.js",
     "rules.js"
   ],
+  "publishConfig": {
+    "access": "public"
+  },
   "engines": {
     "node": ">=22"
   },

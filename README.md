@@ -11,7 +11,7 @@ It only reads your code. It never changes a file.
 Run your package install first, because unmoment reads Moment's types to find dates held in variables.
 
 ```
-npx unmoment scan path/to/project
+npx @hardikjindal/unmoment scan path/to/project
 ```
 
 ```
