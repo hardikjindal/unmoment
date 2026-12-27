@@ -15,6 +15,8 @@ declare namespace moment {
         clone(): Moment; add(n?: number | string | object, unit?: string): Moment; startOf(unit: string): Moment;
         month(): number; month(n: number): Moment; hours(): number; hours(n: number): Moment; utc(): Moment;
         format(pattern?: string): string; isBefore(other?: MomentInput, unit?: string): boolean;
+        min(other?: MomentInput): Moment; max(other?: MomentInput): Moment; parseZone(): Moment; creationData(): object;
+        parsingFlags(): object; invalidAt(): number; inspect(): string; isDSTShifted(): boolean; lang(name?: string): Moment;
         fromNow(): string; toDate(): Date; valueOf(): number; isValid(): boolean;
     }
     interface Duration { asHours(): number; hours(): number; asMonths(): number; humanize(): string;
@@ -23,6 +25,16 @@ declare namespace moment {
     function utc(input?: MomentInput): Moment;
     function duration(n: number, unit?: string): Duration;
     function locale(name?: string): string;
+    function lang(name?: string): string;
+    function locales(): string[];
+    function normalizeUnits(unit: string): string;
+    function relativeTimeThreshold(name: string, limit?: number): number | boolean;
+    function relativeTimeRounding(round?: (n: number) => number): boolean;
+    let parseTwoDigitYear: (text: string) => number;
+    let calendarFormat: (a: Moment, b: Moment) => string;
+    let version: string;
+    let suppressDeprecationWarnings: boolean;
+    let deprecationHandler: ((name: string | null, text: string) => void) | null;
     const tz: { (input: MomentInput, zone: string): Moment; setDefault(zone: string): void; guess(): string };
 }
 export = moment;`;
@@ -137,6 +149,30 @@ test('gives each duration method its own advice', () => {
         ".round({ largestUnit: 'days' }).days", 'Read the matching field', ".total({ unit: 'hours' })", ".total({ unit: 'months', relativeTo: date })",
         '.total({ unit })', '.toString()', 'Temporal throws'];
     calls.forEach((use, i) => assert.ok(use.advice.startsWith(starts[i]), `${use.name}: ${use.advice}`));
+});
+
+test('covers the less common Moment methods', () => {
+    const { uses } = scan(project({ 'a.ts': `import moment from 'moment'; const a = moment();
+        a.min(a); a.max(a); a.parseZone(); moment.utc('x').parseZone(); a.creationData(); a.parsingFlags(); a.invalidAt();
+        a.inspect(); a.isDSTShifted(); a.lang('fr');
+        moment.lang('fr'); moment.locales(); moment.normalizeUnits('h'); moment.relativeTimeThreshold('s', 40);
+        moment.relativeTimeRounding(Math.floor); moment.parseTwoDigitYear = Number; moment.calendarFormat = () => '';
+        moment.version; moment.suppressDeprecationWarnings = true; moment.deprecationHandler = null;` }));
+    const found = uses.filter(use => !['moment()', 'moment.utc'].includes(use.name));
+    assert.deepEqual(found.map(use => `${use.name} ${use.level}`), [
+        'min review', 'max review', 'parseZone review', 'parseZone review', 'creationData hard', 'parsingFlags hard', 'invalidAt hard',
+        'inspect review', 'isDSTShifted review', 'lang hard',
+        'moment.lang hard', 'moment.locales hard', 'moment.normalizeUnits review', 'moment.relativeTimeThreshold hard',
+        'moment.relativeTimeRounding hard', 'moment.parseTwoDigitYear review', 'moment.calendarFormat hard',
+        'moment.version review', 'moment.suppressDeprecationWarnings review', 'moment.deprecationHandler review'
+    ]);
+    found.forEach(use => assert.doesNotMatch(use.advice, /No rule yet|without being called/, use.name));
+    // The deprecated instance methods do the opposite of their names.
+    assert.match(found[0].advice, /LATER/);
+    assert.match(found[1].advice, /EARLIER/);
+    // parseZone() changes its Moment, which matters only when other code holds it.
+    assert.match(found[2].advice, /assign the result/);
+    assert.doesNotMatch(found[3].advice, /assign the result/);
 });
 
 test('counts component files and leaves out excluded paths', () => {
