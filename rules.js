@@ -116,6 +116,10 @@ const names = 'Use Intl.DateTimeFormat for month, weekday and locale data';
 const relative = 'Use Intl.RelativeTimeFormat and choose the unit yourself. Wording will differ';
 const iso = easy(".toInstant().toString({ fractionalSecondDigits: 3 })");
 
+const invalid = 'Temporal throws on bad input instead of making an invalid value. ';
+const noLocale = 'Temporal objects have no locale. Pass it to .toLocaleString()';
+const noGlobalLocale = 'Temporal has no global locale. Pass a locale to each .toLocaleString()';
+
 const singular = {
     'moment()': create(''),
     'moment.utc': create("'UTC'"),
@@ -135,7 +139,9 @@ const singular = {
     'moment.parseZone': () => review('Temporal.ZonedDateTime with a fixed-offset time zone'),
     'moment.min': () => review('Sort with Temporal.ZonedDateTime.compare and take the first'),
     'moment.max': () => review('Sort with Temporal.ZonedDateTime.compare and take the last'),
-    'moment.locale': () => hard('Temporal has no global locale. Pass a locale to each .toLocaleString()'),
+    'moment.locale': () => hard(noGlobalLocale),
+    'moment.lang': () => hard(noGlobalLocale),
+    'moment.locales': () => hard('Temporal has no list of locales. Intl.DateTimeFormat.supportedLocalesOf(tags) checks the ones you name'),
     'moment.localeData': () => hard(names),
     'moment.updateLocale': () => hard(names),
     'moment.defineLocale': () => hard(names),
@@ -144,6 +150,14 @@ const singular = {
     'moment.weekdays': () => hard(names),
     'moment.weekdaysShort': () => hard(names),
     'moment.weekdaysMin': () => hard(names),
+    'moment.normalizeUnits': () => review('Temporal unit names are fixed, such as "hour" or "hours". Replace short forms such as "h" yourself'),
+    'moment.parseTwoDigitYear': () => review('Temporal does not read two-digit years. Moment reads 69 to 99 as 1900s and the rest as 2000s, unless this is replaced'),
+    'moment.relativeTimeThreshold': () => hard(relative),
+    'moment.relativeTimeRounding': () => hard(relative),
+    'moment.calendarFormat': () => hard(relative),
+    'moment.version': () => review('Only describes Moment. Remove it together with Moment'),
+    'moment.suppressDeprecationWarnings': () => review('Only affects Moment. Remove it together with Moment'),
+    'moment.deprecationHandler': () => review('Only affects Moment. Remove it together with Moment'),
     'moment.ISO_8601': () => hard('Used for parsing with a format. Temporal parses ISO text without it'),
 
     clone: () => easy('Not needed: Temporal objects never change'),
@@ -164,7 +178,16 @@ const singular = {
     isSameOrBefore: compare('<='),
     isSameOrAfter: compare('>='),
     isBetween: () => review('Two Temporal.ZonedDateTime.compare calls. Check whether the ends are included'),
-    isValid: () => hard('Temporal throws on bad input instead of making an invalid value. Move the check to where the value is created'),
+    isValid: () => hard(`${invalid}Move the check to where the value is created`),
+    invalidAt: () => hard(`${invalid}Check each field yourself if you need to know which one was wrong`),
+    parsingFlags: () => hard(`${invalid}Check the text yourself if you need the reason`),
+    creationData: () => hard('Temporal does not keep the original input. Store it yourself if you need it'),
+    // Moment's deprecated instance methods are named the wrong way round.
+    min: () => review('Returns the LATER of the two, despite its name. Temporal.ZonedDateTime.compare(a, b) >= 0 ? a : b'),
+    max: () => review('Returns the EARLIER of the two, despite its name. Temporal.ZonedDateTime.compare(a, b) <= 0 ? a : b'),
+    parseZone: () => review('Take the offset from the original text: Temporal.Instant.from(text).toZonedDateTimeISO(offset). Moment uses UTC if the text has none'),
+    isDSTShifted: () => review('Compare .toPlainDateTime() with the local time you asked for. They differ if the clocks skipped it'),
+    inspect: () => review('.toString(). Moment returns text such as moment("2026-01-01T00:00:00.000"), meant for debugging'),
     year: getter('year'),
     month: use => use.args.length
         ? review('.with({ month: n + 1 }). Temporal months run 1 to 12, Moment months 0 to 11')
@@ -204,7 +227,8 @@ const singular = {
     from: () => hard(relative),
     to: () => hard(relative),
     calendar: () => hard(relative),
-    locale: () => hard('Temporal objects have no locale. Pass it to .toLocaleString()'),
+    locale: () => hard(noLocale),
+    lang: () => hard(noLocale),
     localeData: () => hard(names),
 
     ...Object.fromEntries(['hours', 'minutes', 'seconds', 'milliseconds'].flatMap(unit => [
@@ -225,7 +249,7 @@ const singular = {
     'duration.subtract': changeDuration('subtract'),
     'duration.abs': () => review('.abs(). Assign the result: Moment changes the duration itself'),
     'duration.valueOf': () => review(".total({ unit: 'milliseconds' }). Add relativeTo if it holds weeks, months or years"),
-    'duration.isValid': () => hard('Temporal throws on bad input instead of making an invalid value. Move the check to where the value is created'),
+    'duration.isValid': () => hard(`${invalid}Move the check to where the value is created`),
     'duration.locale': () => hard('Temporal.Duration has no locale. Pass it to .toLocaleString()'),
     'duration.localeData': () => hard(names),
     'duration.humanize': () => hard(relative),
@@ -245,13 +269,14 @@ for (const name of ['year', 'month', 'date', 'hour', 'minute', 'second', 'millis
     singular[name + 's'] = singular[name];
 }
 
-// These are not calls, so their rules apply as they are.
-const NOT_CALLS = new Set(['moment.ISO_8601', 'coercion', 'computed', 'Moment type', 'Duration type']);
+// These are not calls, or are often replaced by assignment, so their rules apply as they are.
+const NOT_CALLS = new Set(['moment.ISO_8601', 'moment.version', 'moment.suppressDeprecationWarnings', 'moment.deprecationHandler',
+    'moment.parseTwoDigitYear', 'moment.calendarFormat', 'coercion', 'computed', 'Moment type', 'Duration type']);
 
 const changesReceiver = new Set(['add', 'subtract', 'startOf', 'endOf', 'set', 'utc', 'local', 'utcOffset', 'tz', 'locale',
     'year', 'month', 'date', 'hour', 'minute', 'second', 'millisecond', 'day', 'week', 'isoWeek', 'quarter',
-    'dayOfYear', 'isoWeekday', 'weekday']);
-const changesWithoutArguments = new Set(['utc', 'local']);
+    'dayOfYear', 'isoWeekday', 'weekday', 'parseZone']);
+const changesWithoutArguments = new Set(['utc', 'local', 'parseZone']);
 
 const passed = review('Passed or read without being called. Check what the receiving code does with it');
 
