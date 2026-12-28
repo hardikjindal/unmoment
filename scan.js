@@ -151,6 +151,12 @@ export function scan(folder, { exclude = [] } = {}) {
             } else if (kind === 'any' && TELLING.has(node.name.text) && callOf(node)) {
                 unsure.push({ ...place(node.name, source), name: node.name.text });
             }
+        } else if (ts.isIdentifier(node) && ownName(node)) {
+            if (insideType(node)) return;
+            // tz.guess() is its own function, as in moment.tz.guess().
+            const nested = ts.isPropertyAccessExpression(node.parent) && node.parent.expression === node;
+            const last = nested ? node.parent : node;
+            record('moment.' + ownName(node) + (nested ? '.' + last.name.text : ''), nested ? last.name : node, callOf(last), source);
         } else if (ts.isIdentifier(node) && ts.isCallExpression(node.parent) && node.parent.arguments.includes(node)) {
             if (kindOf(node) === 'static') record('moment', node, undefined, source);
         } else if (ts.isElementAccessExpression(node)) {
@@ -201,15 +207,35 @@ export function scan(folder, { exclude = [] } = {}) {
         return momentName(type);
     }
 
+    function fromMoment(symbol) {
+        return /\/moment(-timezone)?\//.test(symbol.declarations?.[0]?.getSourceFile().fileName);
+    }
+
     // 'Moment', 'Duration', 'static' (the moment function itself) or undefined.
     function momentName(type) {
         const parts = type.isUnion() ? type.types : [type];
         for (const part of parts) {
             const symbol = part.symbol;
-            const declared = symbol?.declarations?.[0]?.getSourceFile().fileName;
-            if (!declared || !/\/moment(-timezone)?\//.test(declared)) continue;
+            if (!symbol || !fromMoment(symbol)) continue;
             if (symbol.name === 'Moment' || symbol.name === 'Duration') return symbol.name;
             if (symbol.name === 'moment' || symbol.name === 'export=') return 'static';
+        }
+        return undefined;
+    }
+
+    // 'utc' for a name that stands for moment.utc, from import { utc } or const { utc } = moment. Otherwise undefined.
+    function ownName(node) {
+        if (ts.isBindingElement(node.parent) && node.parent.initializer !== node) return undefined;
+        if (ts.isExportSpecifier(node.parent)) return undefined;
+        const symbol = checker.getSymbolAtLocation(node);
+        const binding = symbol?.declarations?.[0];
+        if (symbol?.flags & ts.SymbolFlags.Alias) {
+            const target = checker.getAliasedSymbol(symbol);
+            const isValue = target.flags & (ts.SymbolFlags.Function | ts.SymbolFlags.Variable);
+            return isValue && fromMoment(target) && kindOf(node) !== 'static' ? target.name : undefined;
+        }
+        if (binding && ts.isBindingElement(binding) && !binding.dotDotDotToken && kindOf(binding.parent) === 'static') {
+            return (binding.propertyName || binding.name).text;
         }
         return undefined;
     }
@@ -219,7 +245,7 @@ export function scan(folder, { exclude = [] } = {}) {
         expression = ts.skipParentheses(expression);
         if (!ts.isCallExpression(expression)) return false;
         const callee = expression.expression;
-        if (kindOf(callee) === 'static') return true;
+        if (kindOf(callee) === 'static' || (ts.isIdentifier(callee) && ownName(callee))) return true;
         if (!ts.isPropertyAccessExpression(callee)) return false;
         const kind = kindOf(callee.expression);
         return kind === 'static' || (kind === 'Moment' && (callee.name.text === 'clone' || isFresh(callee.expression)));
