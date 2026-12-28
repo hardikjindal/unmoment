@@ -33,6 +33,11 @@ declare namespace moment {
     let parseTwoDigitYear: (text: string) => number;
     let calendarFormat: (a: Moment, b: Moment) => string;
     let version: string;
+    const RFC_2822: () => void;
+    let defaultFormat: string;
+    const HTML5_FMT: { DATETIME_LOCAL: string; DATETIME_LOCAL_SECONDS: string; DATETIME_LOCAL_MS: string; DATE: string;
+        TIME: string; TIME_SECONDS: string; TIME_MS: string; WEEK: string; MONTH: string };
+    function invalid(): Moment;
     let suppressDeprecationWarnings: boolean;
     let deprecationHandler: ((name: string | null, text: string) => void) | null;
     const tz: { (input: MomentInput, zone: string): Moment; setDefault(zone: string): void; guess(): string };
@@ -149,6 +154,20 @@ test('gives each duration method its own advice', () => {
         ".round({ largestUnit: 'days' }).days", 'Read the matching field', ".total({ unit: 'hours' })", ".total({ unit: 'months', relativeTo: date })",
         '.total({ unit })', '.toString()', 'Temporal throws'];
     calls.forEach((use, i) => assert.ok(use.advice.startsWith(starts[i]), `${use.name}: ${use.advice}`));
+});
+
+test('has a rule for each of Moment\'s constants', () => {
+    const { uses } = scan(project({ 'a.ts': `import moment from 'moment'; moment(); const f = moment.HTML5_FMT;
+        moment.RFC_2822; moment.defaultFormat; moment.defaultFormat = 'x'; moment.invalid();
+        const h = moment.HTML5_FMT; [moment.HTML5_FMT.DATETIME_LOCAL, moment.HTML5_FMT.DATETIME_LOCAL_SECONDS,
+        moment.HTML5_FMT.DATETIME_LOCAL_MS, moment.HTML5_FMT.DATE, moment.HTML5_FMT.TIME, moment.HTML5_FMT.TIME_SECONDS,
+        moment.HTML5_FMT.TIME_MS, moment.HTML5_FMT.WEEK, moment.HTML5_FMT.MONTH];` }));
+    assert.deepEqual(summary({ uses }).slice(1), [
+        'moment.HTML5_FMT review', 'moment.RFC_2822 hard', 'moment.defaultFormat hard', 'moment.defaultFormat hard', 'moment.invalid hard',
+        'moment.HTML5_FMT review', ...['DATETIME_LOCAL', 'DATETIME_LOCAL_SECONDS', 'DATETIME_LOCAL_MS', 'DATE', 'TIME',
+            'TIME_SECONDS', 'TIME_MS', 'WEEK', 'MONTH'].map(name => `moment.HTML5_FMT.${name} review`)
+    ]);
+    assert.ok(uses.every(use => !use.advice.startsWith('No rule') && !use.advice.startsWith('Passed')));
 });
 
 test('covers the less common Moment methods', () => {
