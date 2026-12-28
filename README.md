@@ -44,6 +44,9 @@ No. It only reports. That keeps it safe to run on any project.
 **How does it find Moment values in variables?**
 It uses the TypeScript type checker, which also understands plain JavaScript. A text search for `moment(` misses those.
 
+**How do I replace a certain Moment call?**
+The [migration guide](docs/migrate.md) shows tested before and after code for parsing, formatting, comparing, time zones and more.
+
 ## Limits
 
 - **Values with no known type.** Plain JavaScript often hides types. Likely Moment calls are listed separately, and some can be missed.
