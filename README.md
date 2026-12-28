@@ -36,7 +36,7 @@ Add `--list` to see each use with its file, line and advice, or `--json` for oth
 ## Questions
 
 **Can Temporal replace Moment.js?**
-For most code, yes. In five open-source projects, unmoment found a direct `Temporal` equivalent for 75% of 4,916 Moment uses. Another 21% needed a check, and 4% had no direct equivalent. The hardest parts are custom-format parsing, `fromNow()` and locale settings.
+For most code, yes. In five open-source projects, unmoment found a direct `Temporal` equivalent for 75% of 4,919 Moment uses. Another 21% needed a check, and 4% had no direct equivalent. The hardest parts are custom-format parsing, `fromNow()` and locale settings.
 
 **Does unmoment rewrite my code?**
 No. It only reports. That keeps it safe to run on any project.

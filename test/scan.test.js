@@ -228,6 +228,18 @@ test('separates nested functions and functions passed without a call', () => {
         'toDate review', 'moment() easy']);
 });
 
+test('finds Moment functions that are used by their own name', () => {
+    const names = ['moment.utc easy', 'moment.duration review', 'moment.tz.guess easy', 'moment.tz review'];
+    const calls = 'utc(); length(1); tz.guess(); tz("2026-01-01", "UTC");';
+    check(`import { utc, duration as length, tz } from 'moment'; ${calls}`, names);
+    check(`import moment from 'moment'; const { utc, duration: length, tz } = moment; ${calls}`, names);
+    check(`const { utc, duration: length, tz } = require('moment'); ${calls}`, names, 'a.js');
+    check(`import { utc } from 'moment'; utc().add(1, 'day'); [1].map(utc); export { utc }; type Utc = typeof utc;`,
+        ['add easy', 'moment.utc easy', 'moment.utc review']);
+    // The same names from elsewhere are not Moment.
+    check(`import moment from 'moment'; const { utc } = { utc: () => 1 }; utc(); const o = { duration: 1 }; o.duration;`, []);
+});
+
 test('lists likely Moment calls of unknown type separately', () => {
     const { uses, unsure } = scan(project({ 'a.js': `import moment from 'moment'; export const f = day => day.startOf('week');` }));
     assert.equal(uses.length, 0);
