@@ -267,6 +267,7 @@ test('finds Moment functions that are re-exported or put in an object by name', 
     check(`import { utc, duration as length } from 'moment'; export const dates = { utc, length };`, passed);
     check(`const { utc, duration } = require('moment'); module.exports = { utc, duration };`, passed, 'a.js');
     // Types, and the same names from elsewhere, are not uses.
+    check(`import moment from 'moment'; export default moment; export { moment }; export const o = { moment };`, []);
     check(`export { Moment } from 'moment'; const utc = 1; export { utc }; export const o = { utc };`, []);
 });
 
@@ -290,6 +291,22 @@ test('follows import aliases from every config file a project can keep them in',
     // The same alias in two configs keeps both targets.
     const elsewhere = JSON.stringify({ compilerOptions: { paths: { '@/*': ['./server/*'] } } });
     finds({ 'tsconfig.json': references('./one.json', './two.json'), 'one.json': elsewhere, 'two.json': aliases });
+});
+
+test('reads {moment} in a JSDoc comment as a date, not as the moment function', () => {
+    const js = (start, comment, code) => `${start}\n/** ${comment} */\n${code}`;
+    const load = `import moment from 'moment';`;
+    const finds = (code, expected) => check(code, expected, 'a.js');
+
+    finds(js(load, '@param {moment} day', `function f(day) { day.clone().startOf('day'); day.month(); }`),
+        ['startOf easy', 'clone easy', 'month review']);
+    finds(js(load, '@param {moment | null} [day]', 'function f(day) { day.add(1, "day"); }'), ['add review']);
+    finds(js(load, '@param {moment[]} days', 'function f(days) { days[0].toDate(); }'), ['toDate easy']);
+    finds(js(load, '@returns {moment}', 'function f() { return window.day; }\nf().toDate();'), ['toDate easy']);
+    finds(js(`const m = require('moment');`, '@type {m}', 'let day;\nfunction f() { day.toDate(); }'), ['toDate easy']);
+    // The function itself, and a type of the same name from elsewhere, stay what they are.
+    finds(js(load, '@type {typeof moment}', 'let lib;\nfunction f() { lib.utc(); lib(); }'), ['moment.utc easy', 'moment() easy']);
+    finds(js('', '@typedef {{ month(): number }} moment', '/** @param {moment} day */\nfunction f(day) { day.month(); }'), []);
 });
 
 test('lists likely Moment calls of unknown type separately', () => {
