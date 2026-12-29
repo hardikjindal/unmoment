@@ -270,6 +270,28 @@ test('finds Moment functions that are re-exported or put in an object by name', 
     check(`export { Moment } from 'moment'; const utc = 1; export { utc }; export const o = { utc };`, []);
 });
 
+test('follows import aliases from every config file a project can keep them in', () => {
+    const code = {
+        'src/dates.js': `import moment from 'moment'; export default moment;`,
+        'src/a.js': `import moment from '@/dates'; moment().add(1, 'day');`
+    };
+    const aliases = JSON.stringify({ compilerOptions: { paths: { '@/*': ['./src/*'] } } });
+    const withBase = JSON.stringify({ compilerOptions: { baseUrl: './src', paths: { '@/*': ['./*'] } } });
+    const references = (...paths) => JSON.stringify({ files: [], references: paths.map(path => ({ path })) });
+    const finds = configs => assert.deepEqual(summary(scan(project({ ...code, ...configs }))), ['add easy', 'moment() easy']);
+
+    finds({ 'tsconfig.json': aliases });
+    finds({ 'jsconfig.json': aliases });
+    finds({ 'jsconfig.json': withBase });
+    finds({ 'tsconfig.json': references('./tsconfig.app.json'), 'tsconfig.app.json': aliases });
+    // A reference can be a folder, reference others in a circle, or not exist yet.
+    finds({ 'tsconfig.json': references('./.nuxt/none.json', './config'), 'config/tsconfig.json': references('..', '../more.json'), 'more.json': aliases });
+    finds({ 'tsconfig.json': references('./.nuxt/none.json'), 'jsconfig.json': aliases });
+    // The same alias in two configs keeps both targets.
+    const elsewhere = JSON.stringify({ compilerOptions: { paths: { '@/*': ['./server/*'] } } });
+    finds({ 'tsconfig.json': references('./one.json', './two.json'), 'one.json': elsewhere, 'two.json': aliases });
+});
+
 test('lists likely Moment calls of unknown type separately', () => {
     const { uses, unsure } = scan(project({ 'a.js': `import moment from 'moment'; export const f = day => day.startOf('week');` }));
     assert.equal(uses.length, 0);

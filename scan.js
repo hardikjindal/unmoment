@@ -30,17 +30,43 @@ function findFiles(folder, found = { sources: [], components: [] }) {
     return found;
 }
 
+// Reads tsconfig.json, the configs it references and jsconfig.json. Only tsconfig.json gives all its options.
+// The others give their import aliases, because projects often keep those there.
+function readConfigs(root) {
+    const main = path.join(root, 'tsconfig.json');
+    const configs = new Set([main]);
+    const parsed = [];
+    const read = file => {
+        if (!fs.existsSync(file)) return;
+        // Files are found by findFiles, so the config does not need to list them.
+        const host = { ...ts.sys, readDirectory: () => [] };
+        const config = ts.readConfigFile(file, ts.sys.readFile).config || {};
+        const { options, projectReferences = [] } = ts.parseJsonConfigFileContent(config, host, path.dirname(file), undefined, file);
+        parsed.push(options);
+        for (const reference of projectReferences) configs.add(path.normalize(ts.resolveProjectReferencePath(reference)));
+    };
+    // The set grows while it is read, so references of references are followed, each once.
+    for (const file of configs) read(file);
+    read(path.join(root, 'jsconfig.json'));
+
+    const paths = {};
+    for (const options of parsed) {
+        const base = options.baseUrl || options.pathsBasePath;
+        for (const [alias, targets] of Object.entries(options.paths || {})) {
+            paths[alias] = [...new Set([...(paths[alias] || []), ...targets.map(target => path.resolve(base, target))])];
+        }
+    }
+    const own = fs.existsSync(main) ? parsed[0] : {};
+    return { ...own, baseUrl: parsed.find(options => options.baseUrl)?.baseUrl, paths };
+}
+
 function compilerOptions(root) {
-    const config = path.join(root, 'tsconfig.json');
-    const own = fs.existsSync(config)
-        ? ts.parseJsonConfigFileContent(ts.readConfigFile(config, ts.sys.readFile).config || {}, ts.sys, root).options
-        : {};
     return {
         module: ts.ModuleKind.ESNext,
         moduleResolution: ts.ModuleResolutionKind.Bundler,
         jsx: ts.JsxEmit.Preserve,
         target: ts.ScriptTarget.ESNext,
-        ...own,
+        ...readConfigs(root),
         allowJs: true, checkJs: false, noEmit: true, skipLibCheck: true, strictNullChecks: true,
         esModuleInterop: true, allowSyntheticDefaultImports: true, types: [], maxNodeModuleJsDepth: 0,
         composite: false, incremental: false
