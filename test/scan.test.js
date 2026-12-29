@@ -254,9 +254,20 @@ test('finds Moment functions that are used by their own name', () => {
     check(`import moment from 'moment'; const { utc, duration: length, tz } = moment; ${calls}`, names);
     check(`const { utc, duration: length, tz } = require('moment'); ${calls}`, names, 'a.js');
     check(`import { utc } from 'moment'; utc().add(1, 'day'); [1].map(utc); export { utc }; type Utc = typeof utc;`,
-        ['add easy', 'moment.utc easy', 'moment.utc review']);
+        ['add easy', 'moment.utc easy', 'moment.utc review', 'moment.utc review']);
     // The same names from elsewhere are not Moment.
     check(`import moment from 'moment'; const { utc } = { utc: () => 1 }; utc(); const o = { duration: 1 }; o.duration;`, []);
+});
+
+test('finds Moment functions that are re-exported or put in an object by name', () => {
+    const passed = ['moment.utc review', 'moment.duration review'];
+    check(`export { utc, duration as length } from 'moment';`, passed);
+    check(`import { utc, duration as length } from 'moment'; export { utc as time, length };`, passed);
+    check(`import moment from 'moment'; const { utc, duration: length } = moment; export { utc, length };`, passed);
+    check(`import { utc, duration as length } from 'moment'; export const dates = { utc, length };`, passed);
+    check(`const { utc, duration } = require('moment'); module.exports = { utc, duration };`, passed, 'a.js');
+    // Types, and the same names from elsewhere, are not uses.
+    check(`export { Moment } from 'moment'; const utc = 1; export { utc }; export const o = { utc };`, []);
 });
 
 test('lists likely Moment calls of unknown type separately', () => {
