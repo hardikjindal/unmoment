@@ -309,6 +309,11 @@ test('reads {moment} in a JSDoc comment as a date, not as the moment function', 
     finds(js('', '@typedef {{ month(): number }} moment', '/** @param {moment} day */\nfunction f(day) { day.month(); }'), []);
 });
 
+test('moment.utc(date) moves the date to UTC, while moment(date) only copies it', () => {
+    const { uses } = scan(project({ 'a.ts': `import moment from 'moment'; const day = moment(); moment(day); moment.utc(day);` }));
+    assert.deepEqual(uses.slice(1).map(use => use.advice), ['Not needed: Temporal objects never change', ".withTimeZone('UTC')"]);
+});
+
 test('lists likely Moment calls of unknown type separately', () => {
     const { uses, unsure } = scan(project({ 'a.js': `import moment from 'moment'; export const f = day => day.startOf('week');` }));
     assert.equal(uses.length, 0);

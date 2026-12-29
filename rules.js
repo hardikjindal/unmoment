@@ -23,7 +23,7 @@ const create = zone => use => {
     const [value, second] = use.args;
     if (!value) return easy(`Temporal.Now.zonedDateTimeISO(${zone})`);
     if (second) return hard('Temporal cannot parse custom formats. Parse the text yourself, then use .from({ year, month, day })');
-    if (value.type === 'Moment') return easy('Not needed: Temporal objects never change');
+    if (value.type === 'Moment') return easy(zone ? `.withTimeZone(${zone})` : 'Not needed: Temporal objects never change');
     if (value.type === 'Date') return easy(`date.toTemporalInstant().toZonedDateTimeISO(${zone || 'Temporal.Now.timeZoneId()'})`);
     if (value.type === 'number') return easy(`Temporal.Instant.fromEpochMilliseconds(n).toZonedDateTimeISO(${zone || 'Temporal.Now.timeZoneId()'})`);
     if (value.type === 'string') return review('Choose by what the text holds: Temporal.PlainDate, PlainDateTime or Instant, then .from(text)');
