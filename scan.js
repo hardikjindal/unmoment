@@ -226,11 +226,18 @@ export function scan(folder, { exclude = [] } = {}) {
     // 'utc' for a name that stands for moment.utc, from import { utc } or const { utc } = moment. Otherwise undefined.
     function ownName(node) {
         if (ts.isBindingElement(node.parent) && node.parent.initializer !== node) return undefined;
-        if (ts.isExportSpecifier(node.parent)) return undefined;
-        const symbol = checker.getSymbolAtLocation(node);
+        const { parent } = node;
+        const exported = ts.isExportSpecifier(parent);
+        // In export { utc as time }, only utc is the use.
+        if (exported && node !== (parent.propertyName || parent.name)) return undefined;
+        const symbol = exported ? checker.getExportSpecifierLocalTargetSymbol(parent)
+            : ts.isShorthandPropertyAssignment(parent) ? checker.getShorthandAssignmentValueSymbol(parent)
+                : checker.getSymbolAtLocation(node);
         const binding = symbol?.declarations?.[0];
-        if (symbol?.flags & ts.SymbolFlags.Alias) {
-            const target = checker.getAliasedSymbol(symbol);
+        const alias = symbol?.flags & ts.SymbolFlags.Alias;
+        // export { utc } from 'moment' gives Moment's own symbol, not an alias.
+        if (alias || (exported && symbol && fromMoment(symbol))) {
+            const target = alias ? checker.getAliasedSymbol(symbol) : symbol;
             const isValue = target.flags & (ts.SymbolFlags.Function | ts.SymbolFlags.Variable);
             return isValue && fromMoment(target) && kindOf(node) !== 'static' ? target.name : undefined;
         }
