@@ -120,6 +120,19 @@ const invalid = 'Temporal throws on bad input instead of making an invalid value
 const noLocale = 'Temporal objects have no locale. Pass it to .toLocaleString()';
 const noGlobalLocale = 'Temporal has no global locale. Pass a locale to each .toLocaleString()';
 
+// The values of moment.HTML5_FMT are format strings. Each gets the Temporal code that writes the same text.
+const HTML5_FORMATS = {
+    DATETIME_LOCAL: ".toPlainDateTime().toString({ smallestUnit: 'minute' })",
+    DATETIME_LOCAL_SECONDS: ".toPlainDateTime().toString({ smallestUnit: 'second' })",
+    DATETIME_LOCAL_MS: ".toPlainDateTime().toString({ smallestUnit: 'millisecond' })",
+    DATE: '.toPlainDate().toString()',
+    TIME: ".toPlainTime().toString({ smallestUnit: 'minute' })",
+    TIME_SECONDS: ".toPlainTime().toString({ smallestUnit: 'second' })",
+    TIME_MS: ".toPlainTime().toString({ smallestUnit: 'millisecond' })",
+    WEEK: '.yearOfWeek and .weekOfYear, joined as YYYY-Www',
+    MONTH: '.toPlainDate().toPlainYearMonth().toString()'
+};
+
 const singular = {
     'moment()': create(''),
     'moment.utc': create("'UTC'"),
@@ -159,6 +172,13 @@ const singular = {
     'moment.suppressDeprecationWarnings': () => review('Only affects Moment. Remove it together with Moment'),
     'moment.deprecationHandler': () => review('Only affects Moment. Remove it together with Moment'),
     'moment.ISO_8601': () => hard('Used for parsing with a format. Temporal parses ISO text without it'),
+    'moment.RFC_2822': () => hard('Used for parsing RFC 2822 text, which Temporal cannot read. Parse it yourself, or use new Date(text) after checking the input'),
+    'moment.defaultFormat': () => hard('Temporal has no global default format. Write the format out where the text is made'),
+    'moment.invalid': () => hard(`${invalid}Use null or undefined to mean there is no value`),
+    'moment.HTML5_FMT': () => review('Temporal has no format strings. Replace each format call with the matching .toString()'),
+    ...Object.fromEntries(Object.entries(HTML5_FORMATS).map(([name, code]) => [
+        `moment.HTML5_FMT.${name}`, () => review(`Replace the format call with ${code}`)
+    ])),
 
     clone: () => easy('Not needed: Temporal objects never change'),
     toDate: () => easy('new Date(z.epochMilliseconds)'),
@@ -271,7 +291,8 @@ for (const name of ['year', 'month', 'date', 'hour', 'minute', 'second', 'millis
 
 // These are not calls, or are often replaced by assignment, so their rules apply as they are.
 const NOT_CALLS = new Set(['moment.ISO_8601', 'moment.version', 'moment.suppressDeprecationWarnings', 'moment.deprecationHandler',
-    'moment.parseTwoDigitYear', 'moment.calendarFormat', 'coercion', 'computed', 'Moment type', 'Duration type']);
+    'moment.parseTwoDigitYear', 'moment.calendarFormat', 'moment.RFC_2822', 'moment.defaultFormat', 'moment.HTML5_FMT',
+    ...Object.keys(HTML5_FORMATS).map(name => `moment.HTML5_FMT.${name}`), 'coercion', 'computed', 'Moment type', 'Duration type']);
 
 const changesReceiver = new Set(['add', 'subtract', 'startOf', 'endOf', 'set', 'utc', 'local', 'utcOffset', 'tz', 'locale',
     'year', 'month', 'date', 'hour', 'minute', 'second', 'millisecond', 'day', 'week', 'isoWeek', 'quarter',
