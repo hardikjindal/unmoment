@@ -4,7 +4,7 @@
 
 It only reads your code. It never changes a file.
 
-> New project, version 0.4.1. `Temporal` is in current Chrome and Firefox and in Node 26. Check support for the browsers you need.
+> New project, version 0.5.0. `Temporal` is in current Chrome and Firefox and in Node 26. Check support for the browsers you need.
 
 ## Use
 
