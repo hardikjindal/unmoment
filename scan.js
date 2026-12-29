@@ -113,6 +113,17 @@ function addComponents(host, components) {
     return [...scripts.keys()];
 }
 
+// People write @param {moment} for a date, but Moment's types have no type of that name, so TypeScript takes the
+// moment function instead. This adds the type to what TypeScript reads. The file on disk stays as it is.
+function addMomentType(host) {
+    const { readFile } = host;
+    host.readFile = file => {
+        const text = readFile(file);
+        return /[\\/]moment[\\/].*\.d\.ts$/.test(file) && /^export = moment;/m.test(text)
+            ? `${text}\ninterface moment extends moment.Moment {}\n` : text;
+    };
+}
+
 function momentResolves(file, options, host) {
     const text = host.readFile(file);
     if (!text.includes('moment')) return true;
@@ -129,6 +140,7 @@ export function scan(folder, { exclude = [] } = {}) {
     const { sources, components } = findFiles(root);
     const options = compilerOptions(root);
     const host = ts.createCompilerHost(options);
+    addMomentType(host);
     const files = [...new Set([...sources, ...addComponents(host, components)])];
     const missing = files.filter(file => !momentResolves(file, options, host));
     if (missing.length) {
@@ -244,6 +256,7 @@ export function scan(folder, { exclude = [] } = {}) {
             const symbol = part.symbol;
             if (!symbol || !fromMoment(symbol)) continue;
             if (symbol.name === 'Moment' || symbol.name === 'Duration') return symbol.name;
+            if (symbol.name === 'moment' && part.isClassOrInterface()) return 'Moment';
             if (symbol.name === 'moment' || symbol.name === 'export=') return 'static';
         }
         return undefined;
@@ -265,7 +278,7 @@ export function scan(folder, { exclude = [] } = {}) {
         if (alias || (exported && symbol && fromMoment(symbol))) {
             const target = alias ? checker.getAliasedSymbol(symbol) : symbol;
             const isValue = target.flags & (ts.SymbolFlags.Function | ts.SymbolFlags.Variable);
-            return isValue && fromMoment(target) && kindOf(node) !== 'static' ? target.name : undefined;
+            return isValue && fromMoment(target) && momentName(checker.getTypeOfSymbol(target)) !== 'static' ? target.name : undefined;
         }
         if (binding && ts.isBindingElement(binding) && !binding.dotDotDotToken && kindOf(binding.parent) === 'static') {
             return (binding.propertyName || binding.name).text;
