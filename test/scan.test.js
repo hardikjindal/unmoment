@@ -108,6 +108,19 @@ test('checks units, formats and comparison arguments', () => {
         'format review', 'format hard', 'isBefore easy', 'isBefore review', 'month review']);
 });
 
+test('gives the start of a week or quarter its own advice', () => {
+    const { uses } = scan(project({ 'a.ts': `import moment from 'moment'; declare const unit: string;
+        moment().startOf('isoWeek'); moment().startOf('quarter'); moment().startOf('week'); moment().startOf(unit);
+        function f(a: moment.Moment) { a.startOf('isoWeek'); }` }));
+    const found = uses.filter(use => use.name === 'startOf');
+    assert.deepEqual(found.map(use => use.level), ['easy', 'easy', 'review', 'review', 'review']);
+    assert.match(found[0].advice, /dayOfWeek - 1 /);
+    assert.match(found[1].advice, /% 3, day: 1/);
+    assert.match(found[2].advice, /by locale/);
+    assert.match(found[3].advice, /not a fixed name/);
+    assert.match(found[4].advice, /assign the result/);
+});
+
 test('understands object amounts and rejects fractions', () => {
     check(`import moment from 'moment'; declare const n: number, s: string, o: object;
         moment().add({ day: 1 }); moment().add({ d: -n }); moment().add({ days: 1, hours: 2 }); moment().add({ quarter: 1 });

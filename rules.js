@@ -63,7 +63,12 @@ const startOf = use => {
     if (['hours', 'minutes', 'seconds'].includes(name)) {
         return easy(`.round({ smallestUnit: '${name.slice(0, -1)}', roundingMode: 'floor' })`);
     }
-    return review('Temporal has no direct call for this unit. Week starts depend on locale');
+    if (/^(isoWeeks?|W)$/.test(unit)) return easy('.subtract({ days: z.dayOfWeek - 1 }).startOfDay()');
+    if (/^(quarters?|Q)$/.test(unit)) return easy('.with({ month: z.month - (z.month - 1) % 3, day: 1 }).startOfDay()');
+    if (name === 'weeks') {
+        return review('Moment starts the week by locale. From Sunday: .subtract({ days: z.dayOfWeek % 7 }).startOfDay(). From Monday: .subtract({ days: z.dayOfWeek - 1 }).startOfDay()');
+    }
+    return review('The unit is not a fixed name that unmoment knows. Check which one it can be');
 };
 
 const LOCALE_FORMATS = new Map([
