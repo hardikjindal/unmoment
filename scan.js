@@ -12,6 +12,7 @@ const COERCING = new Set([
     ts.SyntaxKind.GreaterThanToken, ts.SyntaxKind.GreaterThanEqualsToken,
     ts.SyntaxKind.MinusToken, ts.SyntaxKind.PlusToken
 ]);
+const TO_NUMBER = new Set(['Number', 'Math.max', 'Math.min']);
 // Names that on their own suggest a date library, used when a value has no known type.
 const TELLING = new Set(['startOf', 'endOf', 'isSame', 'isBefore', 'isAfter', 'isSameOrBefore', 'isSameOrAfter',
     'fromNow', 'toNow', 'utcOffset', 'daysInMonth', 'isoWeek', 'isoWeekday']);
@@ -171,6 +172,7 @@ export function scan(folder, { exclude = [] } = {}) {
     }
 
     function inspect(node, source) {
+        inspectConversion(node, source);
         if (ts.isCallExpression(node) && kindOf(node.expression) === 'static') {
             record('moment()', node, node, source);
         } else if (ts.isPropertyAccessExpression(node)) {
@@ -208,6 +210,20 @@ export function scan(folder, { exclude = [] } = {}) {
         } else if (ts.isTypeReferenceNode(node)) {
             const name = momentName(checker.getTypeFromTypeNode(node));
             if (name === 'Moment' || name === 'Duration') record(name + ' type', node, undefined, source);
+        }
+    }
+
+    // new Date(day), Math.max(a, b) and `${day}` use a Moment without calling any of its methods.
+    function inspectConversion(node, source) {
+        const isDate = value => ['Moment', 'Duration'].includes(kindOf(value));
+        if (ts.isTemplateSpan(node)) {
+            if (isDate(node.expression)) record('as text', node.expression, undefined, source);
+        } else if (ts.isNewExpression(node) && node.expression.getText(source) === 'Date' && node.arguments?.length === 1) {
+            if (kindOf(node.arguments[0]) === 'Moment') record('new Date()', node, node, source);
+        } else if (ts.isCallExpression(node)) {
+            const name = node.expression.getText(source);
+            if (name !== 'String' && !TO_NUMBER.has(name)) return;
+            for (const argument of node.arguments.filter(isDate)) record(name === 'String' ? 'as text' : 'coercion', argument, undefined, source);
         }
     }
 

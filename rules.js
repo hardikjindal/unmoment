@@ -280,7 +280,11 @@ const singular = {
         `duration.${name}`, () => review('.toString(). Units may be balanced differently')
     ])),
 
-    coercion: () => review('Temporal objects throw in <, >, - and +. Use .epochMilliseconds or .compare()'),
+    coercion: () => review('Temporal objects throw in <, >, -, +, Number() and Math.max(). Use .epochMilliseconds or .compare()'),
+    'as text': () => review('Temporal writes ISO text here. Check who reads it'),
+    'new Date()': use => use.args[0].type === 'Moment'
+        ? easy('new Date(z.epochMilliseconds). Without .epochMilliseconds it throws')
+        : review('The value is only sometimes a Moment. new Date() throws for a Temporal value, so use new Date(z.epochMilliseconds) for those'),
     computed: () => hard('The method name is worked out at run time'),
     'Moment type': () => review('Temporal.ZonedDateTime, or PlainDate if only the day matters'),
     'Duration type': () => review('Temporal.Duration')
@@ -294,7 +298,7 @@ for (const name of ['year', 'month', 'date', 'hour', 'minute', 'second', 'millis
 // These are not calls, or are often replaced by assignment, so their rules apply as they are.
 const NOT_CALLS = new Set(['moment.ISO_8601', 'moment.version', 'moment.suppressDeprecationWarnings', 'moment.deprecationHandler',
     'moment.parseTwoDigitYear', 'moment.calendarFormat', 'moment.RFC_2822', 'moment.defaultFormat', 'moment.HTML5_FMT',
-    ...Object.keys(HTML5_FORMATS).map(name => `moment.HTML5_FMT.${name}`), 'coercion', 'computed', 'Moment type', 'Duration type']);
+    ...Object.keys(HTML5_FORMATS).map(name => `moment.HTML5_FMT.${name}`), 'coercion', 'as text', 'computed', 'Moment type', 'Duration type']);
 
 const changesReceiver = new Set(['add', 'subtract', 'startOf', 'endOf', 'set', 'utc', 'local', 'utcOffset', 'tz', 'locale',
     'year', 'month', 'date', 'hour', 'minute', 'second', 'millisecond', 'day', 'week', 'isoWeek', 'quarter',

@@ -240,6 +240,18 @@ test('reports operators, types, durations, computed names and unknown methods', 
     assert.match(use.advice, /No rule yet/);
 });
 
+test('finds Moments converted to a Date, number or text without a method call', () => {
+    check(`import moment from 'moment';
+        function f(a: moment.Moment, b: moment.Moment | string, d: moment.Duration) {
+            new Date(a); new Date(b); Math.max(a as any, 1); Math.max(+a, 1); Number(a); String(a); \`\${a} and \${d}\`;
+        }`,
+    ['Moment type review', 'Moment type review', 'Duration type review', 'new Date() easy', 'new Date() review',
+        'coercion review', 'coercion review', 'as text review', 'as text review', 'as text review']);
+    check(`const m = require('moment'); const a = m(); Math.min(a, m());`,
+        ['moment() easy', 'coercion review', 'coercion review', 'moment() easy'], 'a.js');
+    check(`import moment from 'moment'; new Date(); new Date(5); new Date(2026, 1); Math.max(1, 2); String(1); \`\${1}\`;`, []);
+});
+
 test('separates nested functions and functions passed without a call', () => {
     check(`import moment from 'moment'; moment.tz.setDefault('UTC'); moment.tz.guess(); moment.tz('2026-01-01', 'UTC');
         [1].map(moment); [1].map(moment.utc); const read = moment().toDate;`,
