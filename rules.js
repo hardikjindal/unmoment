@@ -25,7 +25,7 @@ const create = zone => use => {
     if (second) return hard('Temporal cannot parse custom formats. Parse the text yourself, then use .from({ year, month, day })');
     if (value.type === 'Moment') return easy(zone ? `.withTimeZone(${zone})` : 'Not needed: Temporal objects never change');
     if (value.type === 'Date') return easy(`date.toTemporalInstant().toZonedDateTimeISO(${zone || 'Temporal.Now.timeZoneId()'})`);
-    if (value.type === 'number') return easy(`Temporal.Instant.fromEpochMilliseconds(n).toZonedDateTimeISO(${zone || 'Temporal.Now.timeZoneId()'})`);
+    if (value.type === 'number') return easy(`Temporal.Instant.fromEpochMilliseconds(Math.trunc(n)).toZonedDateTimeISO(${zone || 'Temporal.Now.timeZoneId()'})`);
     if (value.type === 'string') return review('Choose by what the text holds: Temporal.PlainDate, PlainDateTime or Instant, then .from(text)');
     return review('The input type is unknown. Pick the Temporal type that matches the value');
 };
@@ -78,7 +78,7 @@ const LOCALE_FORMATS = new Map([
 
 const format = use => {
     const [pattern] = use.args;
-    if (!pattern) return easy(".toString({ smallestUnit: 'second', timeZoneName: 'never' })");
+    if (!pattern) return review(".toString({ smallestUnit: 'second', timeZoneName: 'never' }). Moment ends UTC text with Z, Temporal with +00:00");
     if (pattern.text === undefined) return hard('The format is not a fixed string, so the output cannot be predicted');
     if (pattern.text === 'YYYY-MM-DD') return easy('.toPlainDate().toString()');
     if (pattern.text === 'YYYY-MM-DD HH:mm:ss') {
@@ -140,10 +140,12 @@ const singular = {
         ? hard('Temporal cannot parse custom formats. Parse the text yourself, then use .from()')
         : use.args.length === 1
             ? easy('Temporal.Now.zonedDateTimeISO(zone)')
-            : review('Temporal.PlainDateTime.from(text).toZonedDateTime(zone), or Instant for text with an offset'),
+            : ['Moment', 'Date', 'number'].includes(use.args[0]?.type)
+                ? create('zone')({ args: [use.args[0]] })
+                : review('Temporal.PlainDateTime.from(text).toZonedDateTime(zone), or Instant for text with an offset'),
     'moment.tz.guess': () => easy('Temporal.Now.timeZoneId()'),
     'moment.tz.setDefault': () => hard('Temporal has no global default time zone. Pass the zone each time'),
-    'moment.unix': () => easy('Temporal.Instant.fromEpochMilliseconds(n * 1000).toZonedDateTimeISO(zone)'),
+    'moment.unix': () => easy('Temporal.Instant.fromEpochMilliseconds(Math.trunc(n * 1000)).toZonedDateTimeISO(zone)'),
     'moment.now': () => easy('Date.now()'),
     'moment.isMoment': () => review('value instanceof Temporal.ZonedDateTime'),
     'moment.isDate': () => easy('value instanceof Date'),
@@ -231,7 +233,7 @@ const singular = {
     daysInMonth: () => easy('.daysInMonth'),
     isLeapYear: () => easy('.inLeapYear'),
     tz: use => use.args.length === 0
-        ? easy('.timeZoneId')
+        ? review('.timeZoneId. Moment gives undefined unless a zone was set with .tz(), Temporal always has one')
         : use.args.length === 1 ? easy('.withTimeZone(zone)') : review('.toPlainDateTime().toZonedDateTime(zone)'),
     utc: use => use.args.length ? review('.toPlainDateTime().toZonedDateTime("UTC")') : easy(".withTimeZone('UTC')"),
     local: use => use.args.length

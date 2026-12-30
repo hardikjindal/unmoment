@@ -104,7 +104,7 @@ test('checks units, formats and comparison arguments', () => {
     check(`import moment from 'moment'; const a = moment(); const p = String(1);
         a.clone().add(1, 'quarter'); a.clone().startOf('week'); a.format(); a.format('YYYY-MM-DD'); a.format('MMM D'); a.format(p);
         a.isBefore(a); a.isBefore(a, 'day'); a.month();`,
-    ['moment() easy', 'add review', 'clone easy', 'startOf review', 'clone easy', 'format easy', 'format easy',
+    ['moment() easy', 'add review', 'clone easy', 'startOf review', 'clone easy', 'format review', 'format easy',
         'format review', 'format hard', 'isBefore easy', 'isBefore review', 'month review']);
 });
 
@@ -312,6 +312,23 @@ test('reads {moment} in a JSDoc comment as a date, not as the moment function', 
 test('moment.utc(date) moves the date to UTC, while moment(date) only copies it', () => {
     const { uses } = scan(project({ 'a.ts': `import moment from 'moment'; const day = moment(); moment(day); moment.utc(day);` }));
     assert.deepEqual(uses.slice(1).map(use => use.advice), ['Not needed: Temporal objects never change', ".withTimeZone('UTC')"]);
+});
+
+test('a value that is only sometimes a Moment needs review', () => {
+    const { uses } = scan(project({ 'a.ts': `import moment from 'moment';
+        function f(a: moment.Moment, b: moment.Moment | null, c: moment.MomentInput, d?: moment.Moment) {
+            moment(a); moment(b); moment.utc(c); moment(d); a.isBefore(a); a.isBefore(b); a.isBefore(d); b?.toDate();
+        }` }));
+    assert.deepEqual(summary({ uses }).filter(use => !use.startsWith('Moment type')), ['moment() easy', 'moment() review', 'moment.utc review',
+        'moment() review', 'isBefore easy', 'isBefore review', 'isBefore review', 'toDate easy']);
+});
+
+test('moment.tz(value, zone) is judged by the type of the value', () => {
+    const { uses } = scan(project({ 'a.ts': `import moment from 'moment'; const day = moment();
+        moment.tz(day, 'UTC'); moment.tz(new Date(), 'UTC'); moment.tz(5, 'UTC'); moment.tz('2026-01-01', 'UTC');` }));
+    assert.deepEqual(uses.slice(1).map(use => `${use.level} ${use.advice.split('(')[0]}`), [
+        'easy .withTimeZone', 'easy date.toTemporalInstant', 'easy Temporal.Instant.fromEpochMilliseconds', 'review Temporal.PlainDateTime.from'
+    ]);
 });
 
 test('lists likely Moment calls of unknown type separately', () => {
