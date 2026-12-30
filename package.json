@@ -1,6 +1,6 @@
 {
   "name": "@hardikjindal/unmoment",
-  "version": "0.5.3",
+  "version": "0.5.4",
   "description": "Find every Moment.js use in a project and see how hard it is to move to Temporal",
   "license": "MIT",
   "type": "module",
