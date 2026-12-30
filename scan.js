@@ -224,7 +224,9 @@ export function scan(folder, { exclude = [] } = {}) {
 
     function describe(argument) {
         const type = checker.getTypeAtLocation(argument);
-        const name = momentName(type)
+        // A value that is only sometimes a Moment needs a check: moment(undefined) is now, and moment(null) is invalid.
+        const mixed = type.isUnion() && !type.types.every(momentName);
+        const name = (!mixed && momentName(type))
             || (type.flags & ts.TypeFlags.NumberLike ? 'number' : type.flags & ts.TypeFlags.StringLike ? 'string'
                 : type.symbol?.name === 'Date' ? 'Date' : 'unknown');
         const described = { type: name, text: ts.isStringLiteralLike(argument) ? argument.text : undefined };
