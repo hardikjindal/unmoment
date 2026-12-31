@@ -27,6 +27,12 @@ const create = zone => use => {
     if (value.type === 'Date') return easy(`date.toTemporalInstant().toZonedDateTimeISO(${zone || 'Temporal.Now.timeZoneId()'})`);
     if (value.type === 'number') return easy(`Temporal.Instant.fromEpochMilliseconds(Math.trunc(n)).toZonedDateTimeISO(${zone || 'Temporal.Now.timeZoneId()'})`);
     if (value.type === 'string') return review('Choose by what the text holds: Temporal.PlainDate, PlainDateTime or Instant, then .from(text)');
+    if (value.type === 'array') {
+        return review(`new Temporal.PlainDateTime(year, month + 1, day).toZonedDateTime(${zone || 'Temporal.Now.timeZoneId()'}). Moment months run 0 to 11. Moment fills in a missing month or day, Temporal throws`);
+    }
+    if (value.keys) {
+        return review(`Temporal.PlainDateTime.from({ year, month: month + 1, day }).toZonedDateTime(${zone || 'Temporal.Now.timeZoneId()'}). Moment months run 0 to 11. Temporal needs singular names, and all of year, month and day. Add { overflow: 'reject' }, or 31 February becomes 28`);
+    }
     return review('The input type is unknown. Pick the Temporal type that matches the value');
 };
 
@@ -168,7 +174,7 @@ const singular = {
         ? hard('Temporal cannot parse custom formats. Parse the text yourself, then use .from()')
         : use.args.length === 1
             ? easy('Temporal.Now.zonedDateTimeISO(zone)')
-            : ['Moment', 'Date', 'number'].includes(use.args[0]?.type)
+            : ['Moment', 'Date', 'number', 'array'].includes(use.args[0]?.type) || use.args[0]?.keys
                 ? create('zone')({ args: [use.args[0]] })
                 : review('Temporal.PlainDateTime.from(text).toZonedDateTime(zone), or Instant for text with an offset'),
     'moment.tz.guess': () => easy('Temporal.Now.timeZoneId()'),

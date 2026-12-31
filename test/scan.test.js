@@ -91,6 +91,23 @@ test('judges how a Moment is created by the input type', () => {
     ['moment() easy', 'moment() easy', 'moment() review', 'moment() review', 'moment() hard']);
 });
 
+test('warns that months start at 0 when a Moment is made from an array or an object', () => {
+    const types = TYPES.replace('type MomentInput = Moment', 'type MomentInput = number[] | object | Moment');
+    const { uses } = scan(project({ 'a.ts': `import moment from 'moment'; declare const parts: [number, number, number], x: any;
+        moment([2026, 0, 31]); moment(parts); moment.utc([2026, 0]); moment.tz([2026, 0, 31], 'Asia/Tokyo');
+        moment({ year: 2026, month: 0, day: 31 }); moment.tz({ year: 2026, month: 0, day: 31 }, 'Asia/Tokyo'); moment(x);` }, types));
+    const starts = ['new Temporal.PlainDateTime(year, month + 1, day).toZonedDateTime(Temporal.Now.timeZoneId())',
+        'new Temporal.PlainDateTime(year, month + 1, day).toZonedDateTime(Temporal.Now.timeZoneId())',
+        "new Temporal.PlainDateTime(year, month + 1, day).toZonedDateTime('UTC')", 'new Temporal.PlainDateTime(year, month + 1, day).toZonedDateTime(zone)',
+        'Temporal.PlainDateTime.from({ year, month: month + 1, day }).toZonedDateTime(Temporal.Now.timeZoneId())',
+        'Temporal.PlainDateTime.from({ year, month: month + 1, day }).toZonedDateTime(zone)', 'The input type is unknown'];
+    assert.equal(uses.length, starts.length);
+    uses.forEach((use, index) => {
+        assert.equal(use.level, 'review');
+        assert.ok(use.advice.startsWith(starts[index]), use.advice);
+    });
+});
+
 test('changing a shared Moment needs review, changing a fresh one does not', () => {
     check(`import moment from 'moment'; const a = moment();
         a.add(1, 'day'); a.clone().add(1, 'day'); moment().add(1, 'day'); a.utc(); a.hours(); a.hours(3); moment.utc().startOf('day');`,
