@@ -12,6 +12,8 @@ const COERCING = new Set([
     ts.SyntaxKind.GreaterThanToken, ts.SyntaxKind.GreaterThanEqualsToken,
     ts.SyntaxKind.MinusToken, ts.SyntaxKind.PlusToken
 ]);
+// Loading one of these files also sets Moment's global locale. The name can be worked out at run time.
+const LOCALE_FILE = /^['"`]moment\/(dist\/)?locale\//;
 const TO_NUMBER = new Set(['Number', 'Math.max', 'Math.min']);
 // Names that on their own suggest a date library, used when a value has no known type.
 const TELLING = new Set(['startOf', 'endOf', 'isSame', 'isBefore', 'isAfter', 'isSameOrBefore', 'isSameOrAfter',
@@ -166,6 +168,7 @@ export function scan(folder, { exclude = [] } = {}) {
     }
 
     function visit(node, source) {
+        inspectLocaleFile(node, source);
         if (ts.isImportDeclaration(node)) return;
         inspect(node, source);
         ts.forEachChild(node, child => visit(child, source));
@@ -211,6 +214,14 @@ export function scan(folder, { exclude = [] } = {}) {
             const name = momentName(checker.getTypeFromTypeNode(node));
             if (name === 'Moment' || name === 'Duration') record(name + ' type', node, undefined, source);
         }
+    }
+
+    // import 'moment/locale/de', require('moment/locale/de') and import(`moment/locale/${name}`).
+    function inspectLocaleFile(node, source) {
+        const loads = ts.isCallExpression(node)
+            && (node.expression.kind === ts.SyntaxKind.ImportKeyword || node.expression.getText(source) === 'require');
+        const file = ts.isImportDeclaration(node) ? node.moduleSpecifier : loads ? node.arguments[0] : undefined;
+        if (file && LOCALE_FILE.test(file.getText(source))) record('moment/locale', file, { arguments: [file] }, source);
     }
 
     // new Date(day), Math.max(a, b) and `${day}` use a Moment without calling any of its methods.

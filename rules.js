@@ -190,6 +190,9 @@ const singular = {
     'moment.max': () => review('Sort with Temporal.ZonedDateTime.compare and take the last'),
     'moment.locale': setLocale(noGlobalLocale),
     'moment.lang': setLocale(noGlobalLocale),
+    'moment/locale': use => setLocale(`Loading this file also sets Moment's locale everywhere. ${noGlobalLocale}`)({
+        args: [{ text: use.args[0].text?.split('/').pop() }]
+    }),
     'moment.locales': () => hard('Temporal has no list of locales. Intl.DateTimeFormat.supportedLocalesOf(tags) checks the ones you name'),
     'moment.localeData': () => hard(names),
     'moment.updateLocale': () => hard(names),

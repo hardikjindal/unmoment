@@ -389,6 +389,15 @@ test('warns about local digits only for locales that can have them', () => {
     assert.deepEqual(found.map(use => use.advice.includes('local digits')), [...Array(6).fill(true), ...Array(6).fill(false)]);
 });
 
+test('reports loading a locale file, which sets the locale', () => {
+    const { uses } = scan(project({ 'a.js': `import 'moment/locale/hi'; import ar from 'moment/dist/locale/ar.js'; require('moment/locale/' + name);
+        import(\`moment/locale/\${name}.js\`); require('moment/locale/de'); import 'moment/locale/ar-dz.js';
+        import 'moment/min/locales'; import './moment/locale/hi'; mock('moment/locale/hi'); require();` }));
+    assert.deepEqual(summary({ uses }), Array(6).fill('moment/locale hard'));
+    assert.deepEqual(uses.map(use => use.advice.includes('local digits')), [true, true, true, true, false, false]);
+    assert.deepEqual([uses[0].line, uses[0].column], [1, 8]);
+});
+
 test('lists likely Moment calls of unknown type separately', () => {
     const { uses, unsure } = scan(project({ 'a.js': `import moment from 'moment'; export const f = day => day.startOf('week');` }));
     assert.equal(uses.length, 0);
