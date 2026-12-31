@@ -108,6 +108,29 @@ test('checks units, formats and comparison arguments', () => {
         'format review', 'format hard', 'isBefore easy', 'isBefore review', 'month review']);
 });
 
+test('gives setters, get() and set() the advice for their argument', () => {
+    const types = TYPES.replace('clone(): Moment;', `clone(): Moment; quarter(n?: number): Moment; day(n?: number | string): Moment;
+        month(n: string): Moment; get(unit: string): number; set(unit: string | object, n?: number): Moment; utcOffset(n: number, keep?: boolean): Moment;
+        week(n?: number): Moment; weekday(n?: number): Moment; toISOString(keep?: boolean): string; add(n: Duration): Moment;`)
+        .replace('function duration(n: number,', 'function duration(n: number | string,');
+    const { uses } = scan(project({ 'a.ts': `import moment from 'moment'; declare const d: moment.Duration, unit: string;
+        moment().quarter(2); moment().month('June'); moment().day('Monday'); moment().day(1); moment().week(3); moment().weekday(0);
+        moment().get('year'); moment().get('date'); moment().get('day'); moment().get('month'); moment().get(unit);
+        moment().set('date', 3); moment().set('month', 3); moment().set({ date: 3 });
+        moment().utcOffset(330); moment().utcOffset(330, true); moment().toISOString(true);
+        moment().add(500); moment().add(d); moment.duration(500); moment.duration(2, 'm'); moment.duration('1:30');` }, types));
+    const starts = ['review .with({ month: (n - 1) * 3', 'review .with({ month: n + 1 }).', 'review .add({ days: n - z.dayOfWeek % 7 }). Temporal does not read names',
+        'review .add({ days: n - z.dayOfWeek % 7 })', 'review .add({ weeks: n - week })', 'review Depends on the locale. Week from Sunday',
+        'easy .year', 'easy .day', 'easy .dayOfWeek % 7', 'review .month - 1', 'review Read the matching',
+        'review .with({ day: n })', 'review .with({ month: n + 1 })', 'review .with({ ... })',
+        'review .withTimeZone("+05:30")', 'review .toPlainDateTime().toZonedDateTime("+05:30")', 'review .toString({ fractionalSecondDigits: 3',
+        'easy .add({ milliseconds: n })', 'review .add(duration)', 'review Temporal.Duration.from({ milliseconds: n })', 'review Temporal.Duration.from({ minutes: n })',
+        'review Temporal.Duration.from(text)'];
+    const found = uses.filter(use => !['moment()', 'Duration type'].includes(use.name)).map(use => `${use.level} ${use.advice}`);
+    assert.equal(found.length, starts.length);
+    found.forEach((text, i) => assert.ok(text.startsWith(starts[i]), text));
+});
+
 test('gives the start of a week or quarter its own advice', () => {
     const { uses } = scan(project({ 'a.ts': `import moment from 'moment'; declare const unit: string;
         moment().startOf('isoWeek'); moment().startOf('quarter'); moment().startOf('week'); moment().startOf(unit);
