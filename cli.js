@@ -55,13 +55,9 @@ function report({ files, uses, unsure, unread }, list) {
     if (list) {
         for (const use of uses) lines.push('', `${use.file}:${use.line}:${use.column}  ${use.level}  ${use.name}`, `    ${use.advice}`);
     } else {
-        const byName = group(uses);
-        const width = Math.max(4, ...[...byName.keys()].map(name => name.length));
-        lines.push('', `${'use'.padEnd(width)}   easy review   hard`);
-        for (const [name, members] of [...byName].sort((a, b) => b[1].length - a[1].length)) {
-            const count = level => String(members.filter(use => use.level === level).length || '').padStart(6);
-            lines.push(`${name.padEnd(width)} ${count('easy')} ${count('review')} ${count('hard')}`);
-        }
+        lines.push(...table('use', group(uses, use => use.name)));
+        const byFolder = group(uses, use => use.file.split('/').slice(0, -1).slice(0, 2).join('/') || '.');
+        if (byFolder.size > 1) lines.push(...table('folder', byFolder));
         if (uses.length) lines.push('', 'Run again with --list for files, lines and advice.');
     }
 
@@ -74,8 +70,17 @@ function report({ files, uses, unsure, unread }, list) {
     return lines.join('\n');
 }
 
-function group(uses) {
+function group(uses, keyOf) {
     const groups = new Map();
-    for (const use of uses) groups.set(use.name, [...(groups.get(use.name) || []), use]);
+    for (const use of uses) groups.set(keyOf(use), [...(groups.get(keyOf(use)) || []), use]);
     return groups;
+}
+
+function table(title, groups) {
+    const width = Math.max(title.length + 1, ...[...groups.keys()].map(name => name.length));
+    const rows = [...groups].sort((a, b) => b[1].length - a[1].length).map(([name, members]) => {
+        const count = level => String(members.filter(use => use.level === level).length || '').padStart(6);
+        return `${name.padEnd(width)} ${count('easy')} ${count('review')} ${count('hard')}`;
+    });
+    return ['', `${title.padEnd(width)}   easy review   hard`, ...rows];
 }

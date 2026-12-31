@@ -398,6 +398,16 @@ test('refuses to guess when Moment is not installed', () => {
     assert.equal(scan(project({ 'a.js': '1;' }, null)).uses.length, 0);
 });
 
+test('command line: counts uses per folder, two folders deep', () => {
+    const code = `import moment from 'moment'; moment();`;
+    const run = files => spawnSync(process.execPath, [path.resolve(import.meta.dirname, '../cli.js'), 'scan', project(files)], { encoding: 'utf8' }).stdout;
+    const output = run({ 'a.js': code, 'src/b.js': `${code} moment().fromNow(); moment();`, 'src/ui/c.js': `${code} moment();`, 'src/ui/deep/d.js': code });
+    assert.deepEqual(output.split(/^folder.*\n/m)[1].split('\n\n')[0].split('\n').map(line => line.trim().split(/ +/)),
+        [['src', '3', '1'], ['src/ui', '3'], ['.', '1']]);
+    // One folder would only repeat the totals.
+    assert.doesNotMatch(run({ 'src/a.js': code }), /^folder/m);
+});
+
 test('command line: summary, list, JSON, errors, and no file changes', () => {
     const code = `import moment from 'moment'; moment().fromNow();`;
     const root = project({ 'a.js': code });
