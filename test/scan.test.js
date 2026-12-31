@@ -379,6 +379,16 @@ test('moment.tz(value, zone) is judged by the type of the value', () => {
     ]);
 });
 
+test('warns about local digits only for locales that can have them', () => {
+    const types = TYPES.replace('clone(): Moment;', 'clone(): Moment; locale(name?: string): Moment;');
+    const { uses } = scan(project({ 'a.ts': `import moment from 'moment'; declare const name: string;
+        moment.locale('ar'); moment.locale('ar-SA'); moment.lang('hi'); moment.locale(name); moment().locale('pa-in'); moment().lang('fa');
+        moment.locale(); moment.locale('en'); moment.locale('ar-ly'); moment.locale('ku-kmr'); moment.locale('tab'); moment().locale('fr');` }, types));
+    const found = uses.filter(use => use.name !== 'moment()');
+    assert.ok(found.every(use => use.level === 'hard'));
+    assert.deepEqual(found.map(use => use.advice.includes('local digits')), [...Array(6).fill(true), ...Array(6).fill(false)]);
+});
+
 test('lists likely Moment calls of unknown type separately', () => {
     const { uses, unsure } = scan(project({ 'a.js': `import moment from 'moment'; export const f = day => day.startOf('week');` }));
     assert.equal(uses.length, 0);
