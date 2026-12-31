@@ -53,7 +53,7 @@ The [migration guide](docs/migrate.md) shows tested before and after code for pa
 
 - **Values with no known type.** Plain JavaScript often hides types. Likely Moment calls are listed separately, and some can be missed.
 - **The repeated hour when clocks go back.** If a result lands in it, `Temporal` picks the first one by default, while Moment can pick the second.
-- **Local digits.** In 18 of Moment's locales, such as Arabic and Hindi, `format()` writes local digits, even for `YYYY-MM-DD`. `Temporal`'s `.toString()` writes 0 to 9. The advice for `locale()` says so, but importing a file such as `moment/locale/hi` also sets the locale and is not reported.
+- **Local digits.** In 18 of Moment's locales, such as Arabic and Hindi, `format()` writes local digits, even for `YYYY-MM-DD`. `Temporal`'s `.toString()` writes 0 to 9. The advice for `locale()` and for loading a file such as `moment/locale/hi` says so.
 - **Very old or very large dates and locale output** were not compared.
 - **Templates in `.vue`, `.svelte` and `.astro` files** are not read. Their scripts are.
 - **Speed.** Most projects take seconds. One with 7,000 files took about a minute.
