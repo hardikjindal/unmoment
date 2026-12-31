@@ -16,7 +16,7 @@ const UNITS = {
 export const unitName = text => UNITS[text] || UNITS[text.replace(/s$/, '')];
 
 const getter = (whenRead, setter) => use => use.args.length
-    ? review(`.with({ ${setter || whenRead}: n }). Temporal limits out-of-range values; Moment rolls them over`)
+    ? review(`.with({ ${setter || whenRead}: n }). Moment rolls out-of-range values over. Temporal limits them, or throws for a month or day below 1`)
     : easy(`.${whenRead}`);
 
 const create = zone => use => {
@@ -45,11 +45,13 @@ const arithmetic = method => use => {
             ? easy(`.${method}({ ${name}: n })`)
             : review(`Temporal has no "${unit.text}" unit. Convert it, for example one quarter to 3 months`);
     }
+    if (amount?.type === 'number' && !unit) return easy(`.${method}({ milliseconds: n })`);
+    if (amount?.type === 'Duration') return review(`.${method}(duration). Temporal throws if the duration mixes signs`);
     return review(`.${method}({ days: n }). Check the amount and unit: Temporal accepts only whole numbers`);
 };
 
 const compare = operator => use => use.args.length > 1
-    ? review('Round both values to the unit first, then compare')
+    ? review('Compare the start of the unit of both values, in the same time zone. For a day: .startOfDay(). Do not use .round() alone, which can round up')
     : use.args[0]?.type === 'Moment'
         ? easy(`Temporal.ZonedDateTime.compare(a, b) ${operator} 0`)
         : review(`Convert the other value, then Temporal.ZonedDateTime.compare(a, b) ${operator} 0`);
@@ -115,6 +117,18 @@ const sameAs = (ruleName, fallback) => use => {
     const name = unitName(use.args[0]?.text || '');
     return name ? singular[ruleName(name)](use) : review(fallback);
 };
+// date.get('month') has the same advice as date.month(), and set('month', n) as month(n).
+const PARTS = { D: 'date', date: 'date', dates: 'date', Q: 'quarter', quarter: 'quarter', quarters: 'quarter', W: 'isoWeek', isoWeek: 'isoWeek',
+    isoWeeks: 'isoWeek', isoWeekday: 'isoWeekday', weekday: 'weekday', dayOfYear: 'dayOfYear' };
+const samePart = fallback => use => {
+    const [unit, ...args] = use.args;
+    const name = unit?.text && (unitName(unit.text) || PARTS[unit.text]);
+    return name ? singular[name]({ args }) : review(fallback);
+};
+// month('June') and day('Monday') take names.
+const setByNumber = (use, advice) => review(use.args[0].type === 'string'
+    ? `${advice}. Temporal does not read names, so turn text such as "June" or "Monday" into Moment's number first` : advice);
+
 const capital = text => text[0].toUpperCase() + text.slice(1);
 
 const names = 'Use Intl.DateTimeFormat for month, weekday and locale data';
@@ -155,7 +169,13 @@ const singular = {
     'moment.isMoment': () => review('value instanceof Temporal.ZonedDateTime'),
     'moment.isDate': () => easy('value instanceof Date'),
     'moment.isDuration': () => review('value instanceof Temporal.Duration'),
-    'moment.duration': () => review('Temporal.Duration.from({ hours: n }). Whole numbers only'),
+    'moment.duration': use => {
+        const [amount, unit] = use.args;
+        if (amount?.type === 'string' && !unit) return review('Temporal.Duration.from(text) reads ISO text such as "PT1H30M", but not "1:30"');
+        // Without a unit, Moment reads a number as milliseconds.
+        const name = amount?.type === 'number' && (unit ? unitName(unit.text || '') : 'milliseconds');
+        return review(`Temporal.Duration.from({ ${name || 'hours'}: n }). Whole numbers only`);
+    },
     'moment.parseZone': () => review('Temporal.ZonedDateTime with a fixed-offset time zone'),
     'moment.min': () => review('Sort with Temporal.ZonedDateTime.compare and take the first'),
     'moment.max': () => review('Sort with Temporal.ZonedDateTime.compare and take the last'),
@@ -191,14 +211,14 @@ const singular = {
     toDate: () => easy('new Date(z.epochMilliseconds)'),
     valueOf: () => easy('.epochMilliseconds'),
     unix: () => easy('Math.floor(z.epochMilliseconds / 1000)'),
-    toISOString: use => use.args.length ? review('.toString() with the offset kept') : iso,
+    toISOString: use => use.args.length ? review(".toString({ fractionalSecondDigits: 3, timeZoneName: 'never' }) if the argument is true") : iso,
     toJSON: () => iso,
     format,
     add: arithmetic('add'),
     subtract: arithmetic('subtract'),
     startOf,
     endOf: () => review('Usually better as "before the start of the next unit". Temporal has no endOf'),
-    diff: () => review('a.since(b, { largestUnit }) or .total(). Check rounding and month lengths'),
+    diff: () => review('a.since(b.withTimeZone(a.timeZoneId), { largestUnit }), then read the unit, or .total(). Check rounding and month lengths'),
     isSame: compare('==='),
     isBefore: compare('<'),
     isAfter: compare('>'),
@@ -217,7 +237,7 @@ const singular = {
     inspect: () => review('.toString(). Moment returns text such as moment("2026-01-01T00:00:00.000"), meant for debugging'),
     year: getter('year'),
     month: use => use.args.length
-        ? review('.with({ month: n + 1 }). Temporal months run 1 to 12, Moment months 0 to 11')
+        ? setByNumber(use, '.with({ month: n + 1 }). Temporal months run 1 to 12, Moment months 0 to 11')
         : review('.month - 1. Temporal months run 1 to 12, Moment months 0 to 11'),
     date: getter('day'),
     hour: getter('hour'),
@@ -226,15 +246,21 @@ const singular = {
     millisecond: getter('millisecond'),
     dayOfYear: use => use.args.length ? review('.with({ month: 1, day: 1 }).add({ days: n - 1 })') : easy('.dayOfYear'),
     day: use => use.args.length
-        ? review('.add({ days: n - z.dayOfWeek % 7 })')
+        ? setByNumber(use, '.add({ days: n - z.dayOfWeek % 7 })')
         : easy('.dayOfWeek % 7'),
-    isoWeekday: use => use.args.length ? review('.add({ days: n - z.dayOfWeek })') : easy('.dayOfWeek'),
+    isoWeekday: use => use.args.length ? setByNumber(use, '.add({ days: n - z.dayOfWeek })') : easy('.dayOfWeek'),
     isoWeek: use => use.args.length ? review('.add({ weeks: n - z.weekOfYear })') : easy('.weekOfYear'),
-    week: () => review('.weekOfYear is always the ISO week. Moment uses the locale week'),
-    weekday: () => review('Depends on the locale. .dayOfWeek is always 1 for Monday to 7 for Sunday'),
-    quarter: () => review('Math.ceil(z.month / 3)'),
-    set: () => review('.with({ ... }). Months run 1 to 12, and out-of-range values are limited, not rolled over'),
-    get: () => review('Read the matching property, such as .year. Months run 1 to 12'),
+    week: use => use.args.length
+        ? review('.add({ weeks: n - week }), where week is the current week number in your locale. .weekOfYear is always the ISO week')
+        : review('.weekOfYear is always the ISO week. Moment uses the locale week'),
+    weekday: use => use.args.length
+        ? review('Depends on the locale. Week from Sunday: .add({ days: n - z.dayOfWeek % 7 }). From Monday: .add({ days: n + 1 - z.dayOfWeek })')
+        : review('Depends on the locale. .dayOfWeek is always 1 for Monday to 7 for Sunday'),
+    quarter: use => use.args.length
+        ? review('.with({ month: (n - 1) * 3 + (z.month - 1) % 3 + 1 })')
+        : review('Math.ceil(z.month / 3)'),
+    set: samePart('.with({ ... }). Months run 1 to 12, date is called day, and out-of-range values are limited, not rolled over'),
+    get: samePart('Read the matching property, such as .year. Months run 1 to 12, date is .day, and day is .dayOfWeek % 7'),
     daysInMonth: () => easy('.daysInMonth'),
     isLeapYear: () => easy('.inLeapYear'),
     tz: use => use.args.length === 0
@@ -244,7 +270,10 @@ const singular = {
     local: use => use.args.length
         ? review('.toPlainDateTime().toZonedDateTime(Temporal.Now.timeZoneId())')
         : easy('.withTimeZone(Temporal.Now.timeZoneId())'),
-    utcOffset: use => use.args.length ? review('.withTimeZone("+05:30") style fixed offset') : easy('.offsetNanoseconds / 6e10'),
+    utcOffset: use => use.args.length
+        ? review(use.args.length > 1 ? '.toPlainDateTime().toZonedDateTime("+05:30") if the second argument is true'
+            : '.withTimeZone("+05:30") style fixed offset')
+        : easy('.offsetNanoseconds / 6e10'),
     isDST: () => review('Compare .offsetNanoseconds with a January and a July date'),
     toObject: () => review('Read the fields you need. Months run 1 to 12'),
     toArray: () => review('Read the fields you need. Months run 1 to 12'),
