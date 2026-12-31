@@ -176,6 +176,7 @@ export function scan(folder, { exclude = [] } = {}) {
 
     function inspect(node, source) {
         inspectConversion(node, source);
+        if (passesMoment(node)) record('moment', node, undefined, source);
         if (ts.isCallExpression(node) && kindOf(node.expression) === 'static') {
             record('moment()', node, node, source);
         } else if (ts.isPropertyAccessExpression(node)) {
@@ -236,6 +237,33 @@ export function scan(folder, { exclude = [] } = {}) {
             if (name !== 'String' && !TO_NUMBER.has(name)) return;
             for (const argument of node.arguments.filter(isDate)) record(name === 'String' ? 'as text' : 'coercion', argument, undefined, source);
         }
+    }
+
+    // True where Moment itself, not a date, is exported, put in an object or assigned to a property.
+    function passesMoment(node) {
+        if (ts.isExportDeclaration(node)) {
+            return !node.isTypeOnly && /^moment(-timezone)?$/.test(node.moduleSpecifier?.text)
+                && (!node.exportClause || ts.isNamespaceExport(node.exportClause));
+        }
+        if (ts.isExportSpecifier(node)) {
+            if (node.isTypeOnly || node.parent.parent.isTypeOnly) return false;
+            return isMomentItself(checker.getExportSpecifierLocalTargetSymbol(node));
+        }
+        // In export default moment, TypeScript gives the type called moment, so the symbol is needed.
+        if (ts.isExportAssignment(node) && ts.isIdentifier(node.expression)) {
+            return isMomentItself(checker.getSymbolAtLocation(node.expression));
+        }
+        const value = ts.isExportAssignment(node) ? node.expression
+            : ts.isPropertyAssignment(node) ? node.initializer
+                : ts.isShorthandPropertyAssignment(node) ? node.name
+                    : ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken
+                        && ts.isPropertyAccessExpression(node.left) ? node.right : undefined;
+        return Boolean(value) && kindOf(value) === 'static';
+    }
+
+    function isMomentItself(symbol) {
+        const target = symbol?.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol;
+        return Boolean(target) && momentName(checker.getTypeOfSymbol(target)) === 'static';
     }
 
     function record(name, at, call, source, shared = false) {

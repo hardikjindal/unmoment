@@ -315,8 +315,22 @@ test('finds Moment functions that are re-exported or put in an object by name', 
     check(`import { utc, duration as length } from 'moment'; export const dates = { utc, length };`, passed);
     check(`const { utc, duration } = require('moment'); module.exports = { utc, duration };`, passed, 'a.js');
     // Types, and the same names from elsewhere, are not uses.
-    check(`import moment from 'moment'; export default moment; export { moment }; export const o = { moment };`, []);
     check(`export { Moment } from 'moment'; const utc = 1; export { utc }; export const o = { utc };`, []);
+});
+
+test('finds places that pass Moment itself on to other code', () => {
+    const passes = (code, count, name) => check(code, Array(count).fill('moment review'), name);
+    passes(`export { default } from 'moment'; export { default as time } from 'moment'; export * from 'moment'; export * as all from 'moment';`, 4);
+    passes(`import moment from 'moment'; export default moment; export { moment }; export { moment as time }; export const o = { moment, time: moment };`, 5);
+    passes(`import moment from 'moment'; declare const app: any; app.moment = moment;`, 1);
+    passes(`module.exports = require('moment');`, 1, 'a.js');
+    passes(`const moment = require('moment'); module.exports = { moment }; exports.time = moment;`, 2, 'a.js');
+    passes(`import moment = require('moment'); export = moment;`, 1);
+    // A new name in the same file, types, dates and other modules are not.
+    passes(`import moment from 'moment'; const m = moment; let n; n = moment; export type { Moment } from 'moment'; export { type Duration } from 'moment';`, 0);
+    passes(`import moment from 'moment'; export type { moment }; export type Lib = typeof moment;`, 0);
+    passes(`const moment = 1; export { moment }; export const o = { moment }; export * from './b';`, 0);
+    check(`import moment from 'moment'; const day = moment(); export { day }; export const o = { day };`, ['moment() easy']);
 });
 
 test('follows import aliases from every config file a project can keep them in', () => {
@@ -327,7 +341,7 @@ test('follows import aliases from every config file a project can keep them in',
     const aliases = JSON.stringify({ compilerOptions: { paths: { '@/*': ['./src/*'] } } });
     const withBase = JSON.stringify({ compilerOptions: { baseUrl: './src', paths: { '@/*': ['./*'] } } });
     const references = (...paths) => JSON.stringify({ files: [], references: paths.map(path => ({ path })) });
-    const finds = configs => assert.deepEqual(summary(scan(project({ ...code, ...configs }))), ['add easy', 'moment() easy']);
+    const finds = configs => assert.deepEqual(summary(scan(project({ ...code, ...configs }))), ['add easy', 'moment() easy', 'moment review']);
 
     finds({ 'tsconfig.json': aliases });
     finds({ 'jsconfig.json': aliases });
