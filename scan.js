@@ -283,7 +283,7 @@ export function scan(folder, { exclude = [] } = {}) {
         const mixed = type.isUnion() && !type.types.every(momentName);
         const name = (!mixed && momentName(type))
             || (type.flags & ts.TypeFlags.NumberLike ? 'number' : type.flags & ts.TypeFlags.StringLike ? 'string'
-                : type.symbol?.name === 'Date' ? 'Date' : 'unknown');
+                : type.symbol?.name === 'Date' ? 'Date' : checker.isArrayType(type) || checker.isTupleType(type) ? 'array' : 'unknown');
         const described = { type: name, text: ts.isStringLiteralLike(argument) ? argument.text : undefined };
         if (type.isNumberLiteral()) described.whole = Number.isInteger(type.value);
         if (ts.isObjectLiteralExpression(argument)) {
