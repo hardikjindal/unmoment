@@ -139,6 +139,15 @@ const invalid = 'Temporal throws on bad input instead of making an invalid value
 const noLocale = 'Temporal objects have no locale. Pass it to .toLocaleString()';
 const noGlobalLocale = 'Temporal has no global locale. Pass a locale to each .toLocaleString()';
 
+// The languages whose format() output has its own digits in Moment 2.31, without the regions that use 0 to 9.
+const LOCAL_DIGITS = /^(ar|bn|bo|fa|gu|hi|km|kn|ku|mr|my|ne|pa|ps|ta)(?![a-z]|[-_](dz|kw|ly|ma|tn|kmr))/i;
+const setLocale = advice => use => {
+    const [name] = use.args;
+    // locale() without a name only reads it.
+    if (!name || (name.text !== undefined && !LOCAL_DIGITS.test(name.text))) return hard(advice);
+    return hard(`${advice}. In ar, fa, hi and some other locales, every Moment format() writes local digits, even for YYYY-MM-DD. Temporal's .toString() writes 0 to 9`);
+};
+
 // The values of moment.HTML5_FMT are format strings. Each gets the Temporal code that writes the same text.
 const HTML5_FORMATS = {
     DATETIME_LOCAL: ".toPlainDateTime().toString({ smallestUnit: 'minute' })",
@@ -179,8 +188,8 @@ const singular = {
     'moment.parseZone': () => review('Temporal.ZonedDateTime with a fixed-offset time zone'),
     'moment.min': () => review('Sort with Temporal.ZonedDateTime.compare and take the first'),
     'moment.max': () => review('Sort with Temporal.ZonedDateTime.compare and take the last'),
-    'moment.locale': () => hard(noGlobalLocale),
-    'moment.lang': () => hard(noGlobalLocale),
+    'moment.locale': setLocale(noGlobalLocale),
+    'moment.lang': setLocale(noGlobalLocale),
     'moment.locales': () => hard('Temporal has no list of locales. Intl.DateTimeFormat.supportedLocalesOf(tags) checks the ones you name'),
     'moment.localeData': () => hard(names),
     'moment.updateLocale': () => hard(names),
@@ -283,8 +292,8 @@ const singular = {
     from: () => hard(relative),
     to: () => hard(relative),
     calendar: () => hard(relative),
-    locale: () => hard(noLocale),
-    lang: () => hard(noLocale),
+    locale: setLocale(noLocale),
+    lang: setLocale(noLocale),
     localeData: () => hard(names),
 
     ...Object.fromEntries(['hours', 'minutes', 'seconds', 'milliseconds'].flatMap(unit => [
