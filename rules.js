@@ -62,6 +62,30 @@ const compare = operator => use => use.args.length > 1
         ? easy(`Temporal.ZonedDateTime.compare(a, b) ${operator} 0`)
         : review(`Convert the other value, then Temporal.ZonedDateTime.compare(a, b) ${operator} 0`);
 
+const MILLISECONDS = { milliseconds: 1, seconds: '1e3', minutes: '6e4', hours: '36e5' };
+const diff = use => {
+    const [other, unit, exact] = use.args;
+    // Without a unit, Moment counts milliseconds.
+    const name = unit ? unitName(unit.text || '') || PARTS[unit.text] : 'milliseconds';
+    // Moment compares local times for days and longer, so a day with a clock change still counts as one.
+    const local = options => `a.toPlainDateTime().since(b.withTimeZone(a.timeZoneId).toPlainDateTime()${options})`;
+    const months = `${local(", { largestUnit: 'months' }")}.months`;
+    const differs = 'Can differ by one near the end of a month';
+    if (name === 'years') return review(`${local(", { largestUnit: 'years' }")}.years. ${differs}`);
+    if (name === 'months') return review(`${months}. ${differs}`);
+    if (name === 'quarter') return review(`Math.trunc(${months} / 3). ${differs}`);
+
+    const size = MILLISECONDS[name];
+    const fraction = size ? 'leave out Math.trunc' : "use .total('days') in place of .days, without Math.trunc";
+    const code = size === 1 ? 'a.epochMilliseconds - b.epochMilliseconds'
+        : size ? `Math.trunc((a.epochMilliseconds - b.epochMilliseconds) / ${size})`
+            : name === 'days' ? `${local('')}.days`
+                : name === 'weeks' && `Math.trunc(${local('')}.days / 7)`;
+    if (!code) return review('a.since(b.withTimeZone(a.timeZoneId), { largestUnit }), then read the unit, or .total(). Check rounding and month lengths');
+    if (other?.type !== 'Moment') return review(`Convert the other value to b, then ${code}`);
+    return exact && size !== 1 ? review(`${code}. If the third argument is true, ${fraction}`) : easy(code);
+};
+
 const startOf = use => {
     const unit = use.args[0]?.text;
     const name = unit && unitName(unit);
@@ -236,7 +260,7 @@ const singular = {
     subtract: arithmetic('subtract'),
     startOf,
     endOf: () => review('Usually better as "before the start of the next unit". Temporal has no endOf'),
-    diff: () => review('a.since(b.withTimeZone(a.timeZoneId), { largestUnit }), then read the unit, or .total(). Check rounding and month lengths'),
+    diff,
     isSame: compare('==='),
     isBefore: compare('<'),
     isAfter: compare('>'),

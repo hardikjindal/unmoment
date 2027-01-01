@@ -161,6 +161,23 @@ test('gives the start of a week or quarter its own advice', () => {
     assert.match(found[4].advice, /assign the result/);
 });
 
+test('gives diff() the advice for its unit', () => {
+    const types = TYPES.replace('clone(): Moment;', 'clone(): Moment; diff(other: MomentInput, unit?: string, exact?: boolean): number;');
+    const { uses } = scan(project({ 'a.ts': `import moment from 'moment'; declare const unit: string;
+        const a = moment(), b = moment();
+        a.diff(b); a.diff(b, 'ms'); a.diff(b, 'hours'); a.diff(b, 'd'); a.diff(b, 'weeks');
+        a.diff(b, 'months'); a.diff(b, 'quarter'); a.diff(b, 'year'); a.diff(b, unit);
+        a.diff('2026-01-01', 'days'); a.diff(b, 'hours', true); a.diff(b, 'days', true); a.diff(b, 'ms', true);` }, types));
+    const days = 'a.toPlainDateTime().since(b.withTimeZone(a.timeZoneId).toPlainDateTime()';
+    const starts = ['easy a.epochMilliseconds - b', 'easy a.epochMilliseconds - b', 'easy Math.trunc((a.epochMilliseconds - b.epochMilliseconds) / 36e5)',
+        `easy ${days}).days`, `easy Math.trunc(${days}).days / 7)`, `review ${days}, { largestUnit: 'months' }).months`,
+        `review Math.trunc(${days}, { largestUnit: 'months' }).months / 3)`, `review ${days}, { largestUnit: 'years' }).years`, 'review a.since(',
+        `review Convert the other value to b, then ${days}).days`, 'review Math.trunc((a.epochMilliseconds', `review ${days}).days. If the third`, 'easy a.epochMilliseconds - b'];
+    const found = uses.filter(use => use.name === 'diff').map(use => `${use.level} ${use.advice}`);
+    assert.equal(found.length, starts.length);
+    found.forEach((text, i) => assert.ok(text.startsWith(starts[i]), text));
+});
+
 test('understands object amounts and rejects fractions', () => {
     check(`import moment from 'moment'; declare const n: number, s: string, o: object;
         moment().add({ day: 1 }); moment().add({ d: -n }); moment().add({ days: 1, hours: 2 }); moment().add({ quarter: 1 });
