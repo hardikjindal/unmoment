@@ -120,7 +120,7 @@ test('changing a shared Moment needs review, changing a fresh one does not', () 
 test('checks units, formats and comparison arguments', () => {
     check(`import moment from 'moment'; const a = moment(); const p = String(1);
         a.clone().add(1, 'quarter'); a.clone().startOf('week'); a.format(); a.format('YYYY-MM-DD'); a.format('MMM D'); a.format(p);
-        a.isBefore(a); a.isBefore(a, 'day'); a.month();`,
+        a.isBefore(a); a.isBefore(a, 'week'); a.month();`,
     ['moment() easy', 'add review', 'clone easy', 'startOf review', 'clone easy', 'format review', 'format easy',
         'format review', 'format hard', 'isBefore easy', 'isBefore review', 'month review']);
 });
@@ -174,6 +174,23 @@ test('gives diff() the advice for its unit', () => {
         `review Math.trunc(${days}, { largestUnit: 'months' }).months / 3)`, `review ${days}, { largestUnit: 'years' }).years`, 'review a.since(',
         `review Convert the other value to b, then ${days}).days`, 'review Math.trunc((a.epochMilliseconds', `review ${days}).days. If the third`, 'easy a.epochMilliseconds - b'];
     const found = uses.filter(use => use.name === 'diff').map(use => `${use.level} ${use.advice}`);
+    assert.equal(found.length, starts.length);
+    found.forEach((text, i) => assert.ok(text.startsWith(starts[i]), text));
+});
+
+test('gives comparisons the advice for their unit', () => {
+    const { uses } = scan(project({ 'a.ts': `import moment from 'moment'; declare const unit: string;
+        const a = moment(), b = moment();
+        a.isBefore(b); a.isBefore(b, 'day'); a.isBefore(b, 'month'); a.isBefore(b, 'hour'); a.isBefore(b, 'isoWeek');
+        a.isBefore(b, 'week'); a.isBefore(b, unit); a.isBefore('2026-01-01'); a.isBefore('2026-01-01', 'day');` }));
+    const day = 'Temporal.PlainDate.compare(a, b.withTimeZone(a.timeZoneId)) < 0';
+    const zoned = 'Temporal.ZonedDateTime.compare(a, b) < 0';
+    const starts = [`easy ${zoned}`, `easy ${day}`, `easy ${zoned}, after .with({ day: 1 }).startOfDay() on both a and b.withTimeZone(a.timeZoneId)`,
+        `easy ${zoned}, after .round({ smallestUnit: 'hour', roundingMode: 'floor' }) on both a and b.withTimeZone(a.timeZoneId)`,
+        `easy ${zoned}, after .subtract({ days: z.dayOfWeek - 1 }).startOfDay() on both a and b.withTimeZone(a.timeZoneId)`,
+        'review Compare the start', 'review Compare the start', `review Convert the other value to b, then ${zoned}`,
+        `review Convert the other value to b, then ${day}`];
+    const found = uses.filter(use => use.name === 'isBefore').map(use => `${use.level} ${use.advice}`);
     assert.equal(found.length, starts.length);
     found.forEach((text, i) => assert.ok(text.startsWith(starts[i]), text));
 });

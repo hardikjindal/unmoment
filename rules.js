@@ -56,11 +56,22 @@ const arithmetic = method => use => {
     return review(`.${method}({ days: n }). Check the amount and unit: Temporal accepts only whole numbers`);
 };
 
-const compare = operator => use => use.args.length > 1
-    ? review('Compare the start of the unit of both values, in the same time zone. For a day: .startOfDay(). Do not use .round() alone, which can round up')
-    : use.args[0]?.type === 'Moment'
-        ? easy(`Temporal.ZonedDateTime.compare(a, b) ${operator} 0`)
-        : review(`Convert the other value, then Temporal.ZonedDateTime.compare(a, b) ${operator} 0`);
+const compare = operator => use => {
+    const [other, unit] = use.args;
+    const convert = other?.type === 'Moment' ? '' : 'Convert the other value to b, then ';
+    let code = `Temporal.ZonedDateTime.compare(a, b) ${operator} 0`;
+    if (unit) {
+        // Moment compares the start of the unit, in the time zone of the first value.
+        const [level, start] = startOf({ args: [unit] });
+        if (level !== 'easy') {
+            return review('Compare the start of the unit of both values, in the same time zone. For a day: .startOfDay(). Do not use .round() alone, which can round up');
+        }
+        code = start === '.startOfDay()'
+            ? `Temporal.PlainDate.compare(a, b.withTimeZone(a.timeZoneId)) ${operator} 0`
+            : `${code}, after ${start} on both a and b.withTimeZone(a.timeZoneId)`;
+    }
+    return convert ? review(convert + code) : easy(code);
+};
 
 const MILLISECONDS = { milliseconds: 1, seconds: '1e3', minutes: '6e4', hours: '36e5' };
 const diff = use => {
