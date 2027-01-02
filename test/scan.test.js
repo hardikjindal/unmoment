@@ -398,6 +398,10 @@ test('follows import aliases from every config file a project can keep them in',
     finds({ 'jsconfig.json': aliases });
     finds({ 'jsconfig.json': withBase });
     finds({ 'tsconfig.json': references('./tsconfig.app.json'), 'tsconfig.app.json': aliases });
+    // With baseUrl, a name needs no alias. Installed packages are still found.
+    const base = JSON.stringify({ compilerOptions: { baseUrl: './src' } });
+    assert.deepEqual(summary(scan(project({ ...code, 'src/a.js': `import moment from 'dates'; moment();`, 'tsconfig.json': base }))),
+        ['moment() easy', 'moment review']);
     // A reference can be a folder, reference others in a circle, or not exist yet.
     finds({ 'tsconfig.json': references('./.nuxt/none.json', './config'), 'config/tsconfig.json': references('..', '../more.json'), 'more.json': aliases });
     finds({ 'tsconfig.json': references('./.nuxt/none.json'), 'jsconfig.json': aliases });
@@ -417,6 +421,7 @@ test('reads {moment} in a JSDoc comment as a date, not as the moment function', 
     finds(js(load, '@param {moment[]} days', 'function f(days) { days[0].toDate(); }'), ['toDate easy']);
     finds(js(load, '@returns {moment}', 'function f() { return window.day; }\nf().toDate();'), ['toDate easy']);
     finds(js(`const m = require('moment');`, '@type {m}', 'let day;\nfunction f() { day.toDate(); }'), ['toDate easy']);
+    finds(`${load}\n/** @type {moment} */ (moment()).add(1, 'day');`, ['add easy', 'moment() easy']);
     // The function itself, and a type of the same name from elsewhere, stay what they are.
     finds(js(load, '@type {typeof moment}', 'let lib;\nfunction f() { lib.utc(); lib(); }'), ['moment.utc easy', 'moment() easy']);
     finds(js('', '@typedef {{ month(): number }} moment', '/** @param {moment} day */\nfunction f(day) { day.month(); }'), []);

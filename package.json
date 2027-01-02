@@ -10,7 +10,8 @@
   "files": [
     "cli.js",
     "scan.js",
-    "rules.js"
+    "rules.js",
+    "typescript7.js"
   ],
   "publishConfig": {
     "access": "public"
@@ -36,6 +37,6 @@
     "test": "node --test"
   },
   "dependencies": {
-    "typescript": "^5.9.3"
+    "typescript": "^5.9.3 || ^6.0.3 || ~7.1.2"
   }
 }
