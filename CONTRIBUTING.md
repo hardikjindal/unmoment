@@ -20,6 +20,7 @@ There is no build step.
 |---|---|
 | `rules.js` | Decides the level and advice for each Moment method |
 | `scan.js` | Finds Moment uses with the TypeScript type checker |
+| `typescript7.js` | Lets `scan.js` run on TypeScript 7, which has a new compiler API |
 | `cli.js` | Reads arguments and prints the report |
 
 ## Add or improve a rule

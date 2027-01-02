@@ -1,7 +1,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import ts from 'typescript';
+import typescript from 'typescript';
 import { judge } from './rules.js';
+
+// TypeScript 7 has a new compiler API, so there an adapter gives the old one.
+const ts = typescript.createProgram ? typescript : (await import('./typescript7.js')).default;
 
 const SKIP = new Set(['node_modules', 'bower_components', 'dist', 'build', 'coverage', 'vendor']);
 const SOURCE = /\.[cm]?[jt]sx?$/;
